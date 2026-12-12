@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=65.5.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "leaktrace"
+version = "0.1.0"
+description = "Offline post-quantum secure document distribution and decryption-time forensic attribution system inspired by SIH26237."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.165.0,<1.0.0",
+    "uvicorn>=0.56.0,<1.0.0",
+    "pydantic>=2.14.0,<3.0.0",
+    "cryptography>=51.0.0,<52.0.0",
+    "typer>=0.29.0,<1.0.0",
+    "PyYAML>=6.0.0,<7.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2.0,<10.0.0",
+    "httpx>=0.29.0,<1.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "unit: Unit tests for isolated components",
+    "integration: API and multi-component integration tests",
+]

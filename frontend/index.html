@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeakTrace — Offline PQC Document Distribution & Forensic Attribution</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="/static/assets/shield.svg" alt="LeakTrace Shield" />
+      <div>
+        <div class="brand-title">LeakTrace</div>
+        <div class="brand-sub">SIH26237 PQC Forensics</div>
+      </div>
+    </div>
+
+    <nav class="nav-list" id="sidebar-nav">
+      <button class="nav-btn active" data-page="dashboard">Dashboard</button>
+      <button class="nav-btn" data-page="distribution">Secure Distribution</button>
+      <button class="nav-btn" data-page="recipients">Recipient Management</button>
+      <button class="nav-btn" data-page="decryption">Secure Decryption</button>
+      <button class="nav-btn" data-page="ledger">Ledger Explorer</button>
+      <button class="nav-btn" data-page="forensics">Forensic Analyzer</button>
+      <button class="nav-btn" data-page="verifier">Evidence Verifier</button>
+      <button class="nav-btn" data-page="research">Research &amp; Evaluation</button>
+      <button class="nav-btn" data-page="about">About</button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div>Mode: Offline Local MVP</div>
+      <div>PQC: ML-KEM-768 + ML-DSA-65</div>
+      <div>Synthetic Documents Only</div>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 id="page-heading">Dashboard</h1>
+        <p id="page-subheading">Post-quantum multi-recipient distribution and decryption-time attribution overview</p>
+      </div>
+      <div class="topbar-actions">
+        <span id="health-pill" class="badge badge-info">Checking...</span>
+        <button class="btn btn-secondary btn-sm" id="btn-refresh-all">Refresh Data</button>
+        <button class="btn btn-primary btn-sm" id="btn-run-demo">Run End-to-End Demo</button>
+      </div>
+    </header>
+
+    <div class="page-container">
+      <div class="notice-banner">
+        <strong>MVP &amp; Evidentiary Notice:</strong> LeakTrace MVP uses software-managed cryptographic keys and synthetic test documents only.
+        Forensic attribution identifies an associated copy and decryption session — <strong>not standalone proof of personal guilt</strong>.
+      </div>
+
+      <!-- 1. DASHBOARD -->
+      <section id="page-dashboard" class="page active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Encrypted Documents</div>
+            <div class="kpi-value" id="kpi-docs">0</div>
+            <div class="kpi-sub">Single-ciphertext AES-256-GCM</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Authorized Recipients</div>
+            <div class="kpi-value" id="kpi-recipients">0</div>
+            <div class="kpi-sub">ML-KEM-768 &amp; ML-DSA-65</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Completed Decryptions</div>
+            <div class="kpi-value" id="kpi-sessions">0</div>
+            <div class="kpi-sub">Watermarked &amp; released</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Committed Receipts</div>
+            <div class="kpi-value" id="kpi-receipts">0</div>
+            <div class="kpi-sub">Anchored in 3-node ledger</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Forensic Investigations</div>
+            <div class="kpi-value" id="kpi-investigations">0</div>
+            <div class="kpi-sub">Blind DCT extraction</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Ledger Quorum</div>
+            <div class="kpi-value" id="kpi-quorum">--</div>
+            <div class="kpi-sub" id="kpi-quorum-sub">2-of-3 node threshold</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Quick Demonstration Workflow</h2>
+              <a class="btn btn-secondary btn-sm" href="/api/demo/sample-pdf">Download Sample PDF</a>
+            </div>
+            <p style="font-size:0.86rem;color:var(--text-muted);margin-bottom:12px;">
+              Execute the real backend workflow: provision 3 synthetic recipients, generate
+              <span class="mono">LeakTrace_Demo_Directive.pdf</span>, encrypt &amp; distribute once,
+              sign receipt, commit to 2-of-3 ledger, embed DCT watermark, analyze copy, and verify evidence.
+            </p>
+            <button class="btn btn-primary" id="btn-run-demo-card">Run Complete Demo Pipeline</button>
+            <div id="demo-result-box" style="margin-top:14px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Ledger Node Availability &amp; Health</h2>
+              <span id="dash-system-health" class="badge badge-ok">Checking</span>
+            </div>
+            <div id="dash-nodes-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Recent System Activity</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Timestamp (UTC)</th><th>Event</th><th>Actor</th><th>Summary</th></tr>
+              </thead>
+              <tbody id="activity-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. SECURE DISTRIBUTION -->
+      <section id="page-distribution" class="page">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Encrypt &amp; Distribute Synthetic PDF</h2>
+            </div>
+            <form id="form-distribute">
+              <div class="form-group">
+                <label for="dist-title">Document Title</label>
+                <input type="text" id="dist-title" placeholder="e.g., Synthetic Operations Directive Q4" required />
+              </div>
+              <div class="form-group">
+                <label for="dist-file">Select Synthetic PDF File</label>
+                <input type="file" id="dist-file" accept=".pdf,application/pdf" required />
+              </div>
+              <div class="form-group">
+                <label>Select Authorized Recipients</label>
+                <div id="dist-recipient-checks" class="checkbox-grid"></div>
+              </div>
+              <button type="submit" class="btn btn-primary">Encrypt &amp; Distribute PDF</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Latest Distribution Result</h2>
+            </div>
+            <div id="dist-result-box" style="font-size:0.86rem;color:var(--text-muted);">
+              No distribution executed in this view yet. Upload a synthetic PDF to inspect single-ciphertext encryption and per-recipient ML-KEM-768 capsules.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Distributed Encrypted Documents</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Document ID</th><th>Title</th><th>Pages</th>
+                  <th>Plaintext / Ciphertext</th><th>Authorized Recipients</th><th>Plaintext SHA-256</th>
+                </tr>
+              </thead>
+              <tbody id="docs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. RECIPIENT MANAGEMENT -->
+      <section id="page-recipients" class="page">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Register Recipient (Runtime PQC Keys)</h2>
+              <button class="btn btn-secondary btn-sm" id="btn-seed-demo-recipients">Initialize 3 Demo Recipients</button>
+            </div>
+            <form id="form-register-recipient">
+              <div class="form-group">
+                <label for="rec-name">Recipient Name</label>
+                <input type="text" id="rec-name" placeholder="e.g., Recipient D" required />
+              </div>
+              <div class="form-group">
+                <label for="rec-dept">Department</label>
+                <input type="text" id="rec-dept" placeholder="e.g., Compliance Department" required />
+              </div>
+              <button type="submit" class="btn btn-primary">Register Recipient</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Identity Simulation &amp; Key Isolation Note</h2>
+            </div>
+            <p style="font-size:0.86rem;color:var(--text-muted);">
+              Each recipient receives separate runtime <strong>ML-KEM-768</strong> (encapsulation) and
+              <strong>ML-DSA-65</strong> (receipt signing) key pairs. Secret keys are persisted strictly inside isolated
+              local storage and are never returned to the browser. Demonstration identity selection simulates a local
+              recipient workstation rather than enterprise MFA/SSO.
+            </p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Registered Recipients</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Recipient ID</th><th>Name</th><th>Department</th>
+                  <th>ML-KEM Key ID</th><th>ML-DSA Key ID</th><th>Status</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="recipients-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. SECURE DECRYPTION -->
+      <section id="page-decryption" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Recipient Decryption &amp; Watermark Pipeline</h2>
+          </div>
+          <form id="form-decrypt" class="grid-2" style="align-items:end;margin-bottom:8px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="dec-recipient">Select Authorized Recipient (Local Simulation)</label>
+              <select id="dec-recipient" required></select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="dec-document">Select Encrypted Document</label>
+              <select id="dec-document" required></select>
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary">Request Decryption &amp; Embed Watermark</button>
+            </div>
+          </form>
+
+          <div class="pipeline-steps" id="decrypt-pipeline-steps">
+            <div class="step-box" id="step-sign">1. ML-DSA-65 Receipt Signing: <strong>Idle</strong></div>
+            <div class="step-box" id="step-commit">2. Ledger 2-of-3 Commit: <strong>Idle</strong></div>
+            <div class="step-box" id="step-unwrap">3. ML-KEM Unwrap &amp; AES Decrypt: <strong>Idle</strong></div>
+            <div class="step-box" id="step-watermark">4. DCT Watermark &amp; Export: <strong>Idle</strong></div>
+          </div>
+
+          <div id="dec-result-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Decryption Session History</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Session ID</th><th>Document</th><th>Recipient</th><th>State</th>
+                  <th>Fingerprint ID</th><th>PSNR / BER</th><th>Download</th>
+                </tr>
+              </thead>
+              <tbody id="sessions-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. LEDGER EXPLORER -->
+      <section id="page-ledger" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Three-Node Permissioned Ledger Topology</h2>
+            <span id="ledger-quorum-badge" class="badge badge-info">Checking</span>
+          </div>
+          <div class="grid-3" id="ledger-nodes-grid"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Committed Decryption Receipts</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Seq</th><th>Session ID</th><th>Recipient</th><th>Entry Hash</th><th>Inspect</th></tr>
+                </thead>
+                <tbody id="ledger-receipts-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Merkle Inclusion Proof Inspector</h2>
+            </div>
+            <pre id="merkle-proof-box" class="json-box">Select a committed receipt to inspect its Merkle inclusion proof and signed checkpoint.</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. FORENSIC ANALYZER -->
+      <section id="page-forensics" class="page">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Submit Suspected Leaked PDF</h2>
+            </div>
+            <form id="form-analyze">
+              <div class="form-group">
+                <label for="for-file">Suspected Leaked PDF</label>
+                <input type="file" id="for-file" accept=".pdf,application/pdf" required />
+              </div>
+              <button type="submit" class="btn btn-primary">Analyze Document</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Attribution &amp; Cryptographic Verification Result</h2>
+            </div>
+            <div id="for-result-box" style="font-size:0.86rem;color:var(--text-muted);">
+              Upload a marked or unmarked PDF to run blind DCT extraction, Reed-Solomon decoding, and cryptographic proof verification.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Forensic Investigation Records</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Investigation ID</th><th>File</th><th>Outcome</th>
+                  <th>Associated Recipient / Session</th><th>Evidence Reports</th>
+                </tr>
+              </thead>
+              <tbody id="investigations-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. EVIDENCE VERIFIER -->
+      <section id="page-verifier" class="page">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Standalone Offline Evidence Verifier</h2>
+            </div>
+            <form id="form-verify">
+              <div class="form-group">
+                <label for="ver-json">Evidence Package (.json)</label>
+                <input type="file" id="ver-json" accept=".json,application/json" required />
+              </div>
+              <div class="form-group">
+                <label for="ver-pdf">Optional Analyzed PDF File (.pdf)</label>
+                <input type="file" id="ver-pdf" accept=".pdf,application/pdf" />
+              </div>
+              <button type="submit" class="btn btn-primary">Verify Evidence Independently</button>
+            </form>
+            <p style="font-size:0.78rem;color:var(--text-dim);margin-top:10px;">
+              Uses independently stored trusted public keys rather than trusting public keys embedded inside the evidence file.
+            </p>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Verification Verdict</h2>
+            </div>
+            <div id="ver-result-box" style="font-size:0.86rem;color:var(--text-muted);">
+              Upload a LeakTrace evidence JSON bundle (and optionally the suspected PDF) to validate ML-DSA-65 signatures, commitment binding, Merkle proof, and 2-of-3 quorum.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. RESEARCH & EVALUATION -->
+      <section id="page-research" class="page">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Empirical Benchmark Measurements</h2>
+            <span id="res-eval-badge" class="badge badge-warn">Checking</span>
+          </div>
+          <div class="kpi-grid" id="research-kpis"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Watermark Robustness Experiments</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Transformation</th><th>Extracted</th><th>BER</th><th>PSNR (dB)</th><th>SSIM</th><th>Latency (ms)</th></tr>
+                </thead>
+                <tbody id="robustness-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Ciphertext &amp; Capsule Scaling</h2>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Recipients</th><th>Plaintext (B)</th><th>Ciphertext (B)</th><th>Total Capsule Overhead (B)</th><th>Encrypt (ms)</th></tr>
+                </thead>
+                <tbody id="scaling-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Recent Live Decryption Session Metrics</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Session ID</th><th>PSNR (dB)</th><th>BER</th><th>Embed (ms)</th><th>Decrypt (ms)</th><th>Ciphertext (B)</th></tr>
+              </thead>
+              <tbody id="runtime-metrics-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9. ABOUT -->
+      <section id="page-about" class="page">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Project Overview &amp; Objectives (SIH26237)</h2></div>
+            <p style="font-size:0.88rem;color:var(--text-muted);margin-bottom:10px;">
+              <strong>LeakTrace</strong> is an offline post-quantum secure multi-recipient document distribution and
+              decryption-time forensic leak attribution platform designed for controlled academic and air-gapped workflows.
+            </p>
+            <ul style="padding-left:18px;font-size:0.86rem;color:var(--text-muted);display:flex;flex-direction:column;gap:6px;">
+              <li>Encrypt each synthetic PDF once with <strong>AES-256-GCM</strong> and share a single ciphertext across recipients.</li>
+              <li>Protect per-recipient content keys using <strong>ML-KEM-768</strong> (FIPS 203) + <strong>HKDF-SHA256</strong>.</li>
+              <li>Require <strong>ML-DSA-65</strong> (FIPS 204) signed receipts committed to a 3-node SQLite ledger under <strong>2-of-3 quorum</strong> prior to capsule release.</li>
+              <li>Embed blind <strong>8x8 YCrCb DCT + Reed-Solomon</strong> session fingerprints at decryption time.</li>
+              <li>Verify attribution evidence independently offline with downloadable JSON &amp; PDF forensic reports.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Security Assumptions, Limitations &amp; IEEE Extensions</h2></div>
+            <ul style="padding-left:18px;font-size:0.86rem;color:var(--text-muted);display:flex;flex-direction:column;gap:6px;">
+              <li><strong>Software-Managed Keys:</strong> MVP keys reside in restricted local files rather than certified HSMs or TPM enclaves.</li>
+              <li><strong>Attribution Scope:</strong> Forensic matching links an artifact to a copy and decryption session record — never proof of personal guilt.</li>
+              <li><strong>Single-Coordinator Ledger:</strong> Uses 3 independent SQLite nodes &amp; quorum signatures, not full asynchronous BFT consensus.</li>
+              <li><strong>Rasterization Trade-Off:</strong> PDF page rasterization preserves DCT marks but removes selectable text and accessibility tags.</li>
+              <li><strong>Future IEEE Scope:</strong> Tardos collusion-resistant fingerprinting, hardware enclave key sealing, and asynchronous BFT ledger replication.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="spinner"></div>
+    <div id="loading-text" style="font-size:0.92rem;color:var(--cyan-bright);font-weight:600;">Processing...</div>
+  </div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
