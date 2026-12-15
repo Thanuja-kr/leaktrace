@@ -7,6 +7,7 @@ import sqlite3
 import pytest
 
 from src.crypto.key_manager import LocalKeyStore
+from src.ledger.checkpoint import build_checkpoint_payload, sign_checkpoint, verify_checkpoint_signature
 from src.ledger.coordinator import LedgerCoordinator
 from src.ledger.merkle import verify_merkle_proof
 from src.ledger.quorum import verify_quorum_certificate
@@ -219,6 +220,108 @@ def test_ledger_and_merkle_tamper_detection(tmp_path: Path) -> None:
 
     with pytest.raises(LedgerTamperError):
         ledger.nodes["node-1"].verify_chain_integrity()
+    cluster = ledger.check_cluster_consistency()
+    assert cluster["consistent"] is False
+    assert "node-1" in cluster["tampered_nodes"]
+
+
+def test_checkpoint_signature_and_multi_leaf_merkle_proofs(tmp_path: Path) -> None:
+    """Verify ML-DSA-65 checkpoint signing and Merkle proofs across multi-entry ledger growth."""
+    db, ks, rec_svc, sess_mgr, ledger = _setup_env(tmp_path)
+    _seed_doc(db, "doc-multi-leaf")
+    rec_svc.ensure_demo_recipients()
+    alice = rec_svc.get_recipient("recipient-a")
+    alice_sk = ks.load_recipient_dsa_secret_key("recipient-a")
+    alice_pk = decode_public_key_b64(alice["dsa_public_key_b64"])
+
+    # Direct checkpoint signature checks
+    node1 = ledger.nodes["node-1"]
+    cp = build_checkpoint_payload(seq_height=0, entry_count=1, merkle_root="a" * 64, latest_entry_hash="b" * 64)
+    cp_sig = sign_checkpoint(cp, node1.secret_key)
+    assert verify_checkpoint_signature(cp, cp_sig, node1.public_key) is True
+    with pytest.raises(LedgerTamperError):
+        verify_checkpoint_signature(dict(cp, entry_count=2), cp_sig, node1.public_key)
+    with pytest.raises(LedgerTamperError):
+        verify_checkpoint_signature(cp, cp_sig, ledger.nodes["node-2"].public_key)
+
+    # Commit 4 sequential receipts and verify every leaf inclusion proof
+    sessions = []
+    commits = []
+    for idx in range(4):
+        s = sess_mgr.create_session("doc-multi-leaf", "recipient-a", f"fp-{idx}", f"fp1:commit-{idx}")
+        rec = build_canonical_receipt(
+            document_id="doc-multi-leaf",
+            document_hash="d" * 64,
+            recipient_id="recipient-a",
+            recipient_public_key_id=alice["dsa_key_id"],
+            session_id=s["session_id"],
+            fingerprint_commitment=f"fp1:commit-{idx}",
+        )
+        sig = sign_receipt(rec, alice_sk)
+        commits.append(ledger.commit_receipt(rec, alice_pk, sig, alice["dsa_key_id"]))
+        sessions.append(s)
+
+    for idx, s in enumerate(sessions):
+        proof_bundle = ledger.get_session_proof(s["session_id"])
+        assert proof_bundle["merkle_proof"]["leaf_index"] == idx
+        assert proof_bundle["merkle_proof"]["tree_size"] == 4
+        assert (
+            verify_merkle_proof(
+                leaf_hash=commits[idx]["merkle_leaf_hash"],
+                proof=proof_bundle["merkle_proof"],
+                expected_root=proof_bundle["checkpoint"]["merkle_root"],
+            )
+            is True
+        )
+
+    # Tampered tree_size in quorum certificate is rejected
+    bad_cert = copy.deepcopy(commits[-1]["quorum_certificate"])
+    bad_cert["merkle_proof"]["tree_size"] = 99
+    with pytest.raises(QuorumError):
+        verify_quorum_certificate(
+            bad_cert,
+            trusted_node_public_keys=ledger.trusted_node_pks,
+            expected_leaf_hash=commits[-1]["merkle_leaf_hash"],
+        )
+
+
+def test_one_tampered_node_allows_two_of_three_quorum_and_detects_wiped_node(tmp_path: Path) -> None:
+    """Two healthy nodes still form 2-of-3 quorum when 1 node is tampered; wiped node is flagged inconsistent."""
+    db, ks, rec_svc, sess_mgr, ledger = _setup_env(tmp_path)
+    _seed_doc(db, "doc-fault")
+    rec_svc.ensure_demo_recipients()
+    alice = rec_svc.get_recipient("recipient-a")
+    alice_sk = ks.load_recipient_dsa_secret_key("recipient-a")
+    alice_pk = decode_public_key_b64(alice["dsa_public_key_b64"])
+
+    s1 = sess_mgr.create_session("doc-fault", "recipient-a", "fp-f1", "fp1:f1")
+    r1 = build_canonical_receipt("doc-fault", "e" * 64, "recipient-a", alice["dsa_key_id"], s1["session_id"], "fp1:f1")
+    sig1 = sign_receipt(r1, alice_sk)
+    ledger.commit_receipt(r1, alice_pk, sig1, alice["dsa_key_id"])
+
+    # Tamper node-1 directly in SQLite
+    conn = sqlite3.connect(tmp_path / "ledger" / "node-1.db")
+    conn.execute("UPDATE ledger_entries SET recipient_id = 'evil' WHERE seq_index = 0;")
+    conn.commit()
+    conn.close()
+
+    # Commit s2 while node-1 is tampered -> node-2 and node-3 must still achieve 2-of-3 quorum!
+    s2 = sess_mgr.create_session("doc-fault", "recipient-a", "fp-f2", "fp1:f2")
+    r2 = build_canonical_receipt("doc-fault", "e" * 64, "recipient-a", alice["dsa_key_id"], s2["session_id"], "fp1:f2")
+    sig2 = sign_receipt(r2, alice_sk)
+    commit2 = ledger.commit_receipt(r2, alice_pk, sig2, alice["dsa_key_id"])
+    assert commit2["verification"]["valid"] is True
+    assert set(commit2["verification"]["verified_nodes"]) == {"node-2", "node-3"}
+
+    # get_session_proof falls back to healthy node-2/node-3 when node-1 is tampered
+    proof_s1 = ledger.get_session_proof(s1["session_id"])
+    assert proof_s1["node_id"] in {"node-2", "node-3"}
+
+    # Wiping node-3 empty while available=True must be reported as inconsistent
+    conn3 = sqlite3.connect(tmp_path / "ledger" / "node-3.db")
+    conn3.execute("DELETE FROM ledger_entries;")
+    conn3.commit()
+    conn3.close()
     cluster = ledger.check_cluster_consistency()
     assert cluster["consistent"] is False
     assert "node-1" in cluster["tampered_nodes"]

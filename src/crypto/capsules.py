@@ -1,6 +1,7 @@
 """Post-quantum key capsules binding ML-KEM-768 shared secrets, HKDF-SHA256, and AES-GCM CEK wrapping."""
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
 import json
 
@@ -28,6 +29,7 @@ class KeyCapsule:
     wrap_nonce: bytes
     wrapped_cek: bytes
     aad: bytes
+    expires_at: str | None = None
 
 
 def derive_kek(
@@ -62,19 +64,33 @@ def build_capsule_aad(
     recipient_id: str,
     kem_key_id: str,
     protocol_version: str = PROTOCOL_VERSION,
+    expires_at: str | None = None,
 ) -> bytes:
     """Build deterministic AAD binding capsule wrapping to recipient, document, key ID, and protocol."""
+    payload = {
+        "document_id": document_id,
+        "kem_algorithm": ML_KEM_ALGORITHM,
+        "kem_key_id": kem_key_id,
+        "protocol_version": protocol_version,
+        "recipient_id": recipient_id,
+    }
+    if expires_at is not None:
+        payload["expires_at"] = expires_at
     return json.dumps(
-        {
-            "document_id": document_id,
-            "kem_algorithm": ML_KEM_ALGORITHM,
-            "kem_key_id": kem_key_id,
-            "protocol_version": protocol_version,
-            "recipient_id": recipient_id,
-        },
+        payload,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
+
+
+def _parse_utc_timestamp(ts: str) -> datetime:
+    try:
+        dt = datetime.fromisoformat(ts)
+    except ValueError as exc:
+        raise CryptoError("Invalid key capsule expiration timestamp.") from exc
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def create_key_capsule(
@@ -84,10 +100,13 @@ def create_key_capsule(
     document_id: str,
     kem_key_id: str,
     protocol_version: str = PROTOCOL_VERSION,
+    expires_at: str | None = None,
 ) -> KeyCapsule:
     """Encapsulate a shared secret via ML-KEM-768 and wrap the document CEK."""
     if not isinstance(cek, (bytes, bytearray)) or len(cek) != CEK_SIZE_BYTES:
         raise CryptoError(f"CEK must be {CEK_SIZE_BYTES} bytes.")
+    if expires_at is not None:
+        _parse_utc_timestamp(expires_at)
 
     kem_ciphertext, shared_secret = kem_encapsulate(recipient_kem_public_key)
     kek = derive_kek(
@@ -102,6 +121,7 @@ def create_key_capsule(
         recipient_id=recipient_id,
         kem_key_id=kem_key_id,
         protocol_version=protocol_version,
+        expires_at=expires_at,
     )
     wrapped_cek = AESGCM(kek).encrypt(wrap_nonce, bytes(cek), aad)
 
@@ -115,6 +135,7 @@ def create_key_capsule(
         wrap_nonce=wrap_nonce,
         wrapped_cek=wrapped_cek,
         aad=aad,
+        expires_at=expires_at,
     )
 
 
@@ -124,6 +145,8 @@ def unwrap_key_capsule(
     expected_recipient_id: str,
     expected_document_id: str,
     expected_protocol_version: str = PROTOCOL_VERSION,
+    expected_kem_key_id: str | None = None,
+    now_utc: datetime | None = None,
 ) -> bytes:
     """Decapsulate ML-KEM-768 shared secret, derive KEK, and unwrap the document CEK."""
     if capsule.recipient_id != expected_recipient_id:
@@ -132,14 +155,26 @@ def unwrap_key_capsule(
         raise CryptoError("Key capsule document binding mismatch.")
     if capsule.protocol_version != expected_protocol_version:
         raise CryptoError("Key capsule protocol version mismatch.")
+    if capsule.kem_algorithm != ML_KEM_ALGORITHM:
+        raise CryptoError("Key capsule KEM algorithm mismatch.")
+    if expected_kem_key_id is not None and capsule.kem_key_id != expected_kem_key_id:
+        raise CryptoError("Key capsule KEM key identifier mismatch.")
     if len(capsule.wrap_nonce) != NONCE_SIZE_BYTES:
         raise CryptoError("Malformed key capsule nonce.")
+    if capsule.expires_at is not None:
+        exp_dt = _parse_utc_timestamp(capsule.expires_at)
+        current_dt = now_utc or datetime.now(timezone.utc)
+        if current_dt.tzinfo is None:
+            current_dt = current_dt.replace(tzinfo=timezone.utc)
+        if current_dt >= exp_dt:
+            raise CryptoError("Key capsule has expired.")
 
     expected_aad = build_capsule_aad(
         document_id=expected_document_id,
         recipient_id=expected_recipient_id,
         kem_key_id=capsule.kem_key_id,
         protocol_version=expected_protocol_version,
+        expires_at=capsule.expires_at,
     )
     if capsule.aad != expected_aad:
         raise CryptoError("Key capsule AAD mismatch.")

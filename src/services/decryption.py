@@ -164,6 +164,7 @@ class DecryptionService:
                 expected_plaintext_sha256=plaintext_sha256,
                 fingerprint=fp,
                 committed_fingerprint_commitment=committed_session["fingerprint_commitment"],
+                expected_kem_key_id=recipient["kem_key_id"],
             )
 
             # 8. Persist ONLY the marked PDF (never unmarked plaintext)

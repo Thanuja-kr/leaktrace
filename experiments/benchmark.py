@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from attacks.distortions import (
+    apply_gaussian_blur,
     apply_gaussian_noise,
     apply_jpeg_recompression,
     apply_print_scan_simulation,
@@ -182,6 +183,7 @@ def run_benchmarks(output_dir: Path | None = None, num_trials: int = 20) -> dict
         ("Resize 0.50x", lambda b: apply_resize_attack(b, 0.50)),
         ("Gaussian Noise sigma=4.0", lambda b: apply_gaussian_noise(b, 4.0, seed=RANDOM_SEED)),
         ("Gaussian Noise sigma=8.0", lambda b: apply_gaussian_noise(b, 8.0, seed=RANDOM_SEED)),
+        ("Gaussian Blur 3x3 sigma=0.6", lambda b: apply_gaussian_blur(b, 3, 0.6)),
         ("Print-Scan Simulation", lambda b: apply_print_scan_simulation(b, seed=RANDOM_SEED)),
     ]
 

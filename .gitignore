@@ -1,5 +1,6 @@
 # Virtual environments
 .venv/
+.venv*/
 venv/
 env/
 ENV/
@@ -14,18 +15,17 @@ ENV/
 *.priv
 *.der
 *.csr
+*.sk
+*.pk
 *private_key*
 keys/
 private_keys/
 
 # Generated documents and encrypted payloads
-data/generated/
-data/documents/
-data/synthetic/
-data/watermarked/
-data/encrypted/
-data/packages/
-results/documents/
+data/*
+!data/.gitkeep
+results/*
+!results/.gitkeep
 *.enc
 *.leaktrace
 *.ltpkg
@@ -68,41 +68,10 @@ dist/
 # Runtime data, logs, and temporary outputs
 runtime/*
 !runtime/.gitkeep
-data/*
-!data/.gitkeep
-results/*
-!results/.gitkeep
 logs/
 *.log
 tmp/
 temp/
-.DS_Store
-Thumbs.db
-
-# Python environment
-.venv/
-venv/
-__pycache__/
-.pytest_cache/
-
-# Secrets and private cryptographic keys
-.env
-.env.*
-!.env.example
-*.key
-*.pem
-*.p12
-*.pfx
-*.secret
-private_keys/
-keys/
-
-# Local data and runtime
-data/
-runtime/
-*.db
-*.sqlite
-*.sqlite3
 
 # Generated archives and diagnostic reports
 LeakTrace_Source.zip
@@ -114,4 +83,3 @@ LEAKTRACE_SOURCE_REVIEW.txt
 .DS_Store
 Thumbs.db
 .vscode/
-

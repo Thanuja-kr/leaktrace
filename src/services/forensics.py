@@ -11,7 +11,8 @@ from src.crypto.envelope import sha256_hex
 from src.crypto.key_manager import LocalKeyStore
 from src.fingerprint.decoder import verify_fingerprint_binding
 from src.ledger.coordinator import LedgerCoordinator
-from src.ledger.merkle import verify_merkle_proof
+from src.ledger.merkle import hash_leaf, verify_merkle_proof
+from src.ledger.node import compute_entry_hash
 from src.ledger.quorum import verify_quorum_certificate
 from src.services.config import PROTOCOL_VERSION, Settings
 from src.services.database import Database
@@ -151,9 +152,10 @@ class ForensicAnalyzerService:
         quorum_cert = json.loads(sess_row["quorum_cert_json"]) if sess_row and sess_row["quorum_cert_json"] else {}
         receipt_ts = receipt.get("timestamp_utc")
 
-        # 3. Verify fingerprint commitment binding
+        # 3. Verify fingerprint commitment binding & DB payload consistency
         commitment_ok = bool(
             receipt
+            and decoded.payload_hex == fp_row["payload_hex"]
             and verify_fingerprint_binding(
                 decoded=decoded,
                 document_id=document_id,
@@ -189,26 +191,48 @@ class ForensicAnalyzerService:
         quorum_status = "INVALID"
         entry_hash = ""
         merkle_leaf_hash = ""
+        seq_index: int | None = None
+        prev_entry_hash = ""
 
         try:
             ledger_proof_bundle = self.ledger.get_session_proof(session_id)
             entry_rec = ledger_proof_bundle["entry"]
+            seq_index = int(entry_rec["seq_index"])
+            prev_entry_hash = entry_rec["prev_entry_hash"]
             entry_hash = entry_rec["entry_hash"]
             merkle_leaf_hash = entry_rec["merkle_leaf_hash"]
-            # Ensure ledger entry matches receipt digest
-            if entry_rec["receipt_sha256"] != receipt_digest_hex(receipt):
-                raise LedgerTamperError("Ledger entry receipt hash mismatch.")
 
-            merkle_proof = ledger_proof_bundle["merkle_proof"]
-            checkpoint = quorum_cert.get("checkpoint", {})
+            # Ensure ledger entry matches receipt digest, signature, and entry/leaf hashes
+            expected_receipt_hash = receipt_digest_hex(receipt)
+            if (
+                entry_rec["receipt_sha256"] != expected_receipt_hash
+                or entry_rec["recipient_signature_b64"] != receipt_sig
+            ):
+                raise LedgerTamperError("Ledger entry receipt or signature mismatch.")
+
+            recomputed_entry_hash = compute_entry_hash(
+                seq_index=seq_index,
+                prev_entry_hash=prev_entry_hash,
+                receipt_sha256=expected_receipt_hash,
+                recipient_signature_b64=receipt_sig,
+            )
+            recomputed_leaf_hash = hash_leaf(recomputed_entry_hash)
+            if recomputed_entry_hash != entry_hash or recomputed_leaf_hash != merkle_leaf_hash:
+                raise LedgerTamperError("Ledger entry hash or leaf hash recomputation mismatch.")
+
+            # Verify live ledger inclusion proof against live ledger node root (supports multi-session growth)
+            live_merkle_proof = ledger_proof_bundle["merkle_proof"]
+            live_checkpoint = ledger_proof_bundle.get("checkpoint", {})
+            if live_merkle_proof.get("leaf_index") != seq_index:
+                raise LedgerTamperError("Live Merkle proof leaf index mismatch.")
             verify_merkle_proof(
                 leaf_hash=merkle_leaf_hash,
-                proof=merkle_proof,
-                expected_root=checkpoint.get("merkle_root"),
+                proof=live_merkle_proof,
+                expected_root=live_checkpoint.get("merkle_root"),
             )
             merkle_status = "VALID"
 
-            # Update quorum cert with latest proof if verified
+            # Verify historical 2-of-3 quorum certificate (signed checkpoint + commit-time Merkle proof)
             verify_quorum_certificate(
                 quorum_cert=quorum_cert,
                 trusted_node_public_keys=trusted_node_pks,
@@ -216,7 +240,7 @@ class ForensicAnalyzerService:
                 threshold=self.settings.quorum_threshold,
             )
             quorum_status = "VALID"
-        except (NotFoundError, LedgerTamperError, QuorumError, CryptoError):
+        except (NotFoundError, LedgerTamperError, QuorumError, CryptoError, KeyError, TypeError, ValueError):
             pass
 
         all_valid = (
@@ -254,6 +278,8 @@ class ForensicAnalyzerService:
                 "department": department,
             },
             "ledger_evidence": {
+                "seq_index": seq_index,
+                "prev_entry_hash": prev_entry_hash,
                 "entry_hash": entry_hash,
                 "merkle_leaf_hash": merkle_leaf_hash,
                 "merkle_inclusion_proof": quorum_cert.get("merkle_proof"),

@@ -1,10 +1,11 @@
 """Unit tests for Phase 2 (AES-256-GCM) and Phase 3 (ML-KEM-768, ML-DSA-65, capsules)."""
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from src.crypto.capsules import create_key_capsule, derive_kek, unwrap_key_capsule
+from src.crypto.capsules import KeyCapsule, create_key_capsule, derive_kek, unwrap_key_capsule
 from src.crypto.envelope import (
     CEK_SIZE_BYTES,
     NONCE_SIZE_BYTES,
@@ -165,3 +166,137 @@ def test_local_key_store_isolation(tmp_path: Path) -> None:
     registry = store.load_trusted_public_registry()
     assert "rec-demo-1" in registry["recipients"]
     assert registry["recipients"]["rec-demo-1"]["dsa_key_id"] == dsa_kp.key_id
+
+
+def test_aes_gcm_rejects_modified_tag_nonce_and_plaintext_hash() -> None:
+    """Explicitly reject modified GCM authentication tag, modified 12-byte nonce, and hash mismatch."""
+    plaintext = b"%PDF-1.4\nStrict AEAD boundary check.\n%%EOF"
+    envelope, cek = encrypt_document(plaintext, document_id="doc-aead-edge")
+
+    # Modify final byte (inside 16-byte GCM authentication tag)
+    bad_tag_ct = bytearray(envelope.ciphertext)
+    bad_tag_ct[-1] ^= 0x01
+    with pytest.raises(CryptoError):
+        decrypt_document(bytes(bad_tag_ct), envelope.nonce, cek, envelope.aad)
+
+    # Flip 1 bit in valid-length 96-bit nonce
+    bad_nonce = bytearray(envelope.nonce)
+    bad_nonce[0] ^= 0x01
+    with pytest.raises(CryptoError):
+        decrypt_document(envelope.ciphertext, bytes(bad_nonce), cek, envelope.aad)
+
+    # Wrong expected plaintext SHA-256
+    with pytest.raises(CryptoError):
+        decrypt_document(
+            envelope.ciphertext,
+            envelope.nonce,
+            cek,
+            envelope.aad,
+            expected_plaintext_sha256="0" * 64,
+        )
+
+
+def test_ml_kem_corrupted_decapsulation_and_capsule_tamper_and_expiry() -> None:
+    """Corrupted KEM ciphertext, altered capsule fields, wrong key ID, and expired capsules fail."""
+    alice_kem = generate_kem_keypair()
+    cek = generate_content_key()
+    past_exp = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    future_exp = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+
+    capsule = create_key_capsule(
+        cek=cek,
+        recipient_kem_public_key=alice_kem.public_key,
+        recipient_id="rec-a",
+        document_id="doc-cap",
+        kem_key_id=alice_kem.key_id,
+        expires_at=future_exp,
+    )
+    assert (
+        unwrap_key_capsule(
+            capsule=capsule,
+            recipient_kem_secret_key=alice_kem.secret_key,
+            expected_recipient_id="rec-a",
+            expected_document_id="doc-cap",
+            expected_kem_key_id=alice_kem.key_id,
+        )
+        == cek
+    )
+
+    # Corrupted 1088-byte ML-KEM ciphertext -> implicit rejection -> AES-GCM unwrap fails
+    bad_kem_ct = bytearray(capsule.kem_ciphertext)
+    bad_kem_ct[10] ^= 0x80
+    with pytest.raises(CryptoError):
+        unwrap_key_capsule(
+            capsule=KeyCapsule(**{**capsule.__dict__, "kem_ciphertext": bytes(bad_kem_ct)}),
+            recipient_kem_secret_key=alice_kem.secret_key,
+            expected_recipient_id="rec-a",
+            expected_document_id="doc-cap",
+        )
+
+    # Corrupted wrapped CEK & wrap nonce
+    bad_wrapped = bytearray(capsule.wrapped_cek)
+    bad_wrapped[-1] ^= 0x01
+    with pytest.raises(CryptoError):
+        unwrap_key_capsule(
+            capsule=KeyCapsule(**{**capsule.__dict__, "wrapped_cek": bytes(bad_wrapped)}),
+            recipient_kem_secret_key=alice_kem.secret_key,
+            expected_recipient_id="rec-a",
+            expected_document_id="doc-cap",
+        )
+
+    bad_wrap_nonce = bytearray(capsule.wrap_nonce)
+    bad_wrap_nonce[0] ^= 0x01
+    with pytest.raises(CryptoError):
+        unwrap_key_capsule(
+            capsule=KeyCapsule(**{**capsule.__dict__, "wrap_nonce": bytes(bad_wrap_nonce)}),
+            recipient_kem_secret_key=alice_kem.secret_key,
+            expected_recipient_id="rec-a",
+            expected_document_id="doc-cap",
+        )
+
+    # Mismatched document ID, key ID, algorithm, and malformed length
+    with pytest.raises(CryptoError):
+        unwrap_key_capsule(capsule, alice_kem.secret_key, "rec-a", "doc-wrong")
+    with pytest.raises(CryptoError):
+        unwrap_key_capsule(
+            capsule, alice_kem.secret_key, "rec-a", "doc-cap", expected_kem_key_id="kem-wrong"
+        )
+    with pytest.raises(CryptoError):
+        unwrap_key_capsule(
+            KeyCapsule(**{**capsule.__dict__, "kem_algorithm": "RSA-2048"}),
+            alice_kem.secret_key,
+            "rec-a",
+            "doc-cap",
+        )
+    with pytest.raises(CryptoError):
+        kem_decapsulate(alice_kem.secret_key, b"short-kem-ct")
+
+    # Expired capsule rejected
+    expired_cap = create_key_capsule(
+        cek=cek,
+        recipient_kem_public_key=alice_kem.public_key,
+        recipient_id="rec-a",
+        document_id="doc-exp",
+        kem_key_id=alice_kem.key_id,
+        expires_at=past_exp,
+    )
+    with pytest.raises(CryptoError):
+        unwrap_key_capsule(expired_cap, alice_kem.secret_key, "rec-a", "doc-exp")
+
+
+def test_ml_dsa_invalid_signature_bytes_and_encoding() -> None:
+    """Modified signature bytes, invalid signature lengths, and invalid base64 fail safely."""
+    dsa_kp = generate_dsa_keypair()
+    msg = b"LeakTrace ML-DSA integrity message"
+    sig = dsa_sign(dsa_kp.secret_key, msg)
+
+    bad_sig = bytearray(sig)
+    bad_sig[0] ^= 0xFF
+    with pytest.raises(CryptoError):
+        dsa_verify(dsa_kp.public_key, msg, bytes(bad_sig))
+
+    with pytest.raises(CryptoError):
+        dsa_verify(dsa_kp.public_key, msg, sig[:-1])
+
+    with pytest.raises(CryptoError):
+        verify_domain_payload(dsa_kp.public_key, RECEIPT_DOMAIN, {"a": 1}, "not!valid!b64")

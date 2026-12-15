@@ -47,6 +47,12 @@ def test_frontend_routes_and_private_storage_not_exposed(isolated_app_client: Te
         resp = isolated_app_client.get(forbidden_probe)
         assert resp.status_code == 404
 
+    # Ensure frontend JavaScript never contains secret keys or private storage patterns
+    assert "secret_key" not in js.text
+    assert ".sk" not in js.text
+    assert "ml_kem_768.sk" not in js.text
+    assert "ml_dsa_65.sk" not in js.text
+
 
 def test_unknown_fingerprint_handled_as_invalid_evidence(isolated_app_client: TestClient) -> None:
     """A PDF carrying an uncommitted/unknown watermark fingerprint returns INVALID_EVIDENCE."""
