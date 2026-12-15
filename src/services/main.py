@@ -19,7 +19,7 @@ from src.services.config import Settings, get_settings
 from src.services.database import Database
 from src.services.decryption import DecryptionService
 from src.services.demo import DEMO_PDF_FILENAME, generate_demo_directive_pdf, run_automated_demo
-from src.services.distribution import DistributionService
+from src.services.distribution import DistributionService, sanitize_filename
 from src.services.errors import EvidenceError, ValidationError, register_exception_handlers
 from src.services.evidence import build_forensic_pdf_report, verify_using_local_trust_store
 from src.services.forensics import ForensicAnalyzerService
@@ -376,7 +376,8 @@ def create_app() -> FastAPI:
     async def analyze_leaked_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
         svc = _get_services()
         pdf_bytes = await file.read()
-        inv = svc.forensics.analyze_pdf(pdf_bytes=pdf_bytes, filename=file.filename or "suspected.pdf")
+        safe_name = sanitize_filename(file.filename or "suspected.pdf")
+        inv = svc.forensics.analyze_pdf(pdf_bytes=pdf_bytes, filename=safe_name)
         return {"investigation": inv}
 
     @application.get("/api/forensics/investigations/{investigation_id}", tags=["forensics"])
@@ -420,7 +421,11 @@ def create_app() -> FastAPI:
         except Exception as exc:
             raise EvidenceError("Uploaded evidence file is not valid UTF-8 JSON.") from exc
 
-        pdf_bytes = await analyzed_pdf.read() if analyzed_pdf is not None else None
+        pdf_bytes: bytes | None = None
+        if analyzed_pdf is not None:
+            candidate_bytes = await analyzed_pdf.read()
+            if candidate_bytes or analyzed_pdf.filename:
+                pdf_bytes = candidate_bytes
         result = verify_using_local_trust_store(
             evidence_package=evidence_pkg,
             key_store=svc.key_store,

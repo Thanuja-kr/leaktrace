@@ -529,7 +529,10 @@
         toast("Decryption and watermark embedding succeeded.", "success");
         await refreshAll();
       } catch (err) {
+        setPipelineStep("step-sign", "1. ML-DSA-65 Receipt Signing: <strong>Aborted</strong>", "fail");
         setPipelineStep("step-commit", `2. Ledger / Gate: <strong>Blocked (${esc(err.message)})</strong>`, "fail");
+        setPipelineStep("step-unwrap", "3. ML-KEM Unwrap & AES Decrypt: <strong>Not Released</strong>", "");
+        setPipelineStep("step-watermark", "4. DCT Watermark & Export: <strong>Not Executed</strong>", "");
         el("dec-result-box").innerHTML = `<div class="notice-banner" style="background:rgba(239,68,68,0.12);border-color:rgba(239,68,68,0.45);color:#fecaca;"><strong>Decryption Blocked:</strong> ${esc(err.message)}</div>`;
         toast(err.message, "error");
         await refreshAll();
@@ -572,6 +575,7 @@
           <div class="mono" style="margin-top:8px;">Evidence Record Valid: ${v.evidence_record_valid}</div>
           <div class="mono">Recipient ML-DSA-65 Signature: ${v.recipient_signature_valid}</div>
           <div class="mono">Fingerprint Commitment: ${v.fingerprint_commitment_valid}</div>
+          <div class="mono">Ledger Entry Binding: ${v.entry_binding_valid ?? "N/A"}</div>
           <div class="mono">Merkle Inclusion Proof: ${v.merkle_proof_valid}</div>
           <div class="mono">Ledger 2-of-3 Quorum: ${v.quorum_valid}</div>
           <div class="mono">Analyzed File Supplied: ${v.analyzed_file_supplied} | File Hash Match: ${v.analyzed_file_hash_match ?? "N/A"} | File Watermark Match: ${v.analyzed_file_watermark_match ?? "N/A"}</div>

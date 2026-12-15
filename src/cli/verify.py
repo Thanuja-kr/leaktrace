@@ -8,6 +8,7 @@ import typer
 
 from src.crypto.key_manager import LocalKeyStore
 from src.services.config import get_settings
+from src.services.errors import EvidenceError
 from src.services.evidence import verify_using_local_trust_store
 
 cli_app = typer.Typer(help="LeakTrace standalone offline evidence verifier CLI.")
@@ -22,14 +23,19 @@ def verify_command(
     """Verify an exported LeakTrace evidence bundle against trusted offline public keys."""
     settings = get_settings()
     key_store = LocalKeyStore(keys_dir or settings.keys_dir)
-    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
-    pdf_bytes = pdf_path.read_bytes() if pdf_path else None
-    result = verify_using_local_trust_store(
-        evidence_package=evidence,
-        key_store=key_store,
-        analyzed_pdf_bytes=pdf_bytes,
-        quorum_threshold=settings.quorum_threshold,
-    )
+    try:
+        evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+        pdf_bytes = pdf_path.read_bytes() if pdf_path else None
+        result = verify_using_local_trust_store(
+            evidence_package=evidence,
+            key_store=key_store,
+            analyzed_pdf_bytes=pdf_bytes,
+            quorum_threshold=settings.quorum_threshold,
+        )
+    except (json.JSONDecodeError, UnicodeDecodeError, EvidenceError) as exc:
+        typer.echo(json.dumps({"final_status": "REJECTED", "evidence_record_valid": False, "reason": str(exc)}, indent=2))
+        raise typer.Exit(code=1) from exc
+
     typer.echo(json.dumps(result, indent=2))
     if not result["evidence_record_valid"] or (pdf_bytes is not None and not result["analyzed_file_verified"]):
         raise typer.Exit(code=1)

@@ -8,9 +8,18 @@ from PIL import Image
 import pymupdf
 import pytest
 
+from attacks.distortions import (
+    apply_gaussian_blur,
+    apply_gaussian_noise,
+    apply_jpeg_recompression,
+    apply_print_scan_simulation,
+    apply_resize_attack,
+)
 from src.fingerprint.decoder import decode_fingerprint_payload, verify_fingerprint_binding
 from src.fingerprint.generator import generate_session_fingerprint
+from src.services.demo import generate_demo_directive_pdf
 from src.services.errors import ValidationError, WatermarkError
+from src.watermark.error_correction import decode_payload_with_ecc, encode_payload_with_ecc
 from src.watermark.pdf_pipeline import embed_watermark_into_pdf, extract_watermark_from_pdf
 from src.watermark.render import reassemble_images_to_pdf, render_pdf_to_images
 
@@ -114,3 +123,55 @@ def test_watermark_survives_jpeg_resize_and_moderate_noise() -> None:
     noisy_pdf = reassemble_images_to_pdf([noisy], rendered.page_sizes_pts)
     ext_noise = extract_watermark_from_pdf(noisy_pdf)
     assert ext_noise.decoded.fingerprint_id == fp.fingerprint_id
+
+
+def test_reed_solomon_error_correction_bounds() -> None:
+    """RS(32,16) corrects up to 8 corrupted bytes and rejects >= 9 corrupted bytes."""
+    fp = generate_session_fingerprint("doc-rs", "sess-rs")
+    bits = encode_payload_with_ecc(fp.payload)
+    assert len(bits) == 256
+
+    packed = np.packbits(bits)
+    # Corrupt exactly 8 distinct bytes -> RS(32,16) must recover exact payload
+    corrupted_8 = packed.copy()
+    for idx in range(0, 16, 2):
+        corrupted_8[idx] ^= 0xFF
+    decoded_bytes, corrected = decode_payload_with_ecc(np.unpackbits(corrupted_8))
+    assert decoded_bytes == fp.payload
+    assert corrected == 8
+
+    # Corrupt 9 distinct bytes -> exceeds t=8 correction capacity -> must fail cleanly
+    corrupted_9 = corrupted_8.copy()
+    corrupted_9[18] ^= 0xFF
+    with pytest.raises(WatermarkError):
+        decode_payload_with_ecc(np.unpackbits(corrupted_9))
+
+
+def test_watermark_survives_extended_distortions_and_reports_crop_limitation() -> None:
+    """Verify extraction under JPEG-50, 0.50x resize, blur, noise sigma=8, print-scan; crop fails cleanly."""
+    pdf_bytes = generate_demo_directive_pdf()
+    fp = generate_session_fingerprint("doc-ext-dist", "sess-ext-dist")
+    marked_pdf = embed_watermark_into_pdf(pdf_bytes, fp.payload).marked_pdf_bytes
+
+    for label, fn in (
+        ("jpeg50", lambda b: apply_jpeg_recompression(b, 50)[0]),
+        ("resize050", lambda b: apply_resize_attack(b, 0.50)[0]),
+        ("noise8", lambda b: apply_gaussian_noise(b, 8.0, seed=2026)[0]),
+        ("blur3x3", lambda b: apply_gaussian_blur(b, 3, 0.6)[0]),
+        ("print_scan", lambda b: apply_print_scan_simulation(b, seed=2026)[0]),
+    ):
+        attacked_pdf = fn(marked_pdf)
+        ext = extract_watermark_from_pdf(attacked_pdf)
+        assert ext.decoded.fingerprint_id == fp.fingerprint_id, f"Failed distortion {label}"
+
+    # Documented limitation: geometric cropping shifts the 8x8 block grid and fails cleanly
+    rendered = render_pdf_to_images(marked_pdf)
+    img = rendered.images[0]
+    h, w = img.shape[:2]
+    dy, dx = int(h * 0.05), int(w * 0.05)
+    cropped = img[dy : h - dy, dx : w - dx]
+    cropped_pdf = reassemble_images_to_pdf(
+        [cropped], [(rendered.page_sizes_pts[0][0] * 0.9, rendered.page_sizes_pts[0][1] * 0.9)]
+    )
+    with pytest.raises(WatermarkError):
+        extract_watermark_from_pdf(cropped_pdf)

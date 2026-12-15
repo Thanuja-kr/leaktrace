@@ -66,6 +66,23 @@ def apply_gaussian_noise(
     return out_pdf, float(np.mean(psnrs)), float(np.mean(ssims))
 
 
+def apply_gaussian_blur(
+    marked_pdf_bytes: bytes, kernel_size: int = 3, sigma: float = 0.6
+) -> tuple[bytes, float, float]:
+    """Apply Gaussian smoothing filter to page pixels and return (pdf_bytes, psnr, ssim)."""
+    rendered = render_pdf_to_images(marked_pdf_bytes)
+    attacked: list[np.ndarray] = []
+    psnrs: list[float] = []
+    ssims: list[float] = []
+    for img in rendered.images:
+        blurred = cv2.GaussianBlur(img, (kernel_size, kernel_size), sigma)
+        attacked.append(blurred)
+        psnrs.append(compute_psnr(img, blurred))
+        ssims.append(compute_ssim(img, blurred))
+    out_pdf = reassemble_images_to_pdf(attacked, rendered.page_sizes_pts)
+    return out_pdf, float(np.mean(psnrs)), float(np.mean(ssims))
+
+
 def apply_print_scan_simulation(
     marked_pdf_bytes: bytes, seed: int = 2026
 ) -> tuple[bytes, float, float]:

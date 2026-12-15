@@ -82,6 +82,7 @@ class RecipientClient:
         expected_plaintext_sha256: str,
         fingerprint: SessionFingerprint,
         committed_fingerprint_commitment: str,
+        expected_kem_key_id: str | None = None,
     ) -> DecryptedMarkedOutput:
         """Unwrap CEK, decrypt PDF in memory, verify watermark commitment, and embed DCT watermark."""
         # Verify watermark payload matches the signed/committed fingerprint commitment before embedding.
@@ -103,6 +104,7 @@ class RecipientClient:
             expected_recipient_id=recipient_id,
             expected_document_id=document_id,
             expected_protocol_version=PROTOCOL_VERSION,
+            expected_kem_key_id=expected_kem_key_id,
         )
         plaintext_pdf = decrypt_document(
             ciphertext=ciphertext,

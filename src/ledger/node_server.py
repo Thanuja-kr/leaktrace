@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from src.crypto.key_manager import LocalKeyStore
 from src.ledger.node import LedgerNode
-from src.services.errors import register_exception_handlers
+from src.services.errors import CryptoError, register_exception_handlers
 
 
 class CommitRequest(BaseModel):
@@ -58,9 +58,16 @@ def create_node_app() -> FastAPI:
     def entries() -> dict[str, Any]:
         return {"node_id": node_id, "entries": node.storage.fetch_all_entries()}
 
+    @app.get("/proofs/{session_id}")
+    def proof(session_id: str) -> dict[str, Any]:
+        return node.get_inclusion_proof(session_id)
+
     @app.post("/commit")
     def commit(req: CommitRequest) -> dict[str, Any]:
-        pk_bytes = base64.b64decode(req.recipient_public_key_b64.encode("ascii"))
+        try:
+            pk_bytes = base64.b64decode(req.recipient_public_key_b64.encode("ascii"), validate=True)
+        except Exception as exc:
+            raise CryptoError("Invalid base64 recipient public key encoding.") from exc
         return node.commit_receipt(
             receipt=req.receipt,
             recipient_signature_b64=req.recipient_signature_b64,

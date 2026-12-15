@@ -117,7 +117,13 @@ def dsa_verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
     if not isinstance(message, (bytes, bytearray)):
         raise CryptoError("Signed message must be bytes.")
     try:
-        ml_dsa_65.verify(bytes(public_key), bytes(message), bytes(signature))
+        verified = ml_dsa_65.verify(bytes(public_key), bytes(message), bytes(signature))
+        if verified is False:
+            raise CryptoError("ML-DSA-65 signature verification failed.")
         return True
+    except CryptoError:
+        raise
     except (InvalidSignatureError, ValueError) as exc:
+        raise CryptoError("ML-DSA-65 signature verification failed.") from exc
+    except Exception as exc:
         raise CryptoError("ML-DSA-65 signature verification failed.") from exc

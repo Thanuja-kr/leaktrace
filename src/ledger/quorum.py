@@ -74,6 +74,8 @@ def verify_quorum_certificate(
     if expected_leaf_hash is not None:
         if not isinstance(merkle_proof, dict):
             raise QuorumError("Quorum certificate missing Merkle inclusion proof.")
+        if "tree_size" in merkle_proof and merkle_proof["tree_size"] != checkpoint["entry_count"]:
+            raise QuorumError("Merkle proof tree_size does not match checkpoint entry_count.")
         verify_merkle_proof(
             leaf_hash=expected_leaf_hash,
             proof=merkle_proof,

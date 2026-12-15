@@ -132,13 +132,21 @@ class LedgerCoordinator:
                 f"Cannot reach {self.threshold}-of-3 ledger quorum: only {len(available_nodes)} node(s) available."
             )
 
-        # Ensure lagging online nodes synchronize before appending so identical checkpoints are signed.
-        for node in available_nodes:
-            self._sync_node_from_peers(node)
-
-        results: list[dict[str, Any]] = []
+        # Sync lagging healthy nodes first (tolerating 1 faulty/tampered node) so all
+        # healthy nodes start at the same height before appending the new receipt.
+        failed_sync_nodes: set[str] = set()
         errors: list[str] = []
         for node in available_nodes:
+            try:
+                self._sync_node_from_peers(node)
+            except (QuorumError, LedgerTamperError) as exc:
+                errors.append(f"{node.node_id}: {exc.message}")
+                failed_sync_nodes.add(node.node_id)
+
+        results: list[dict[str, Any]] = []
+        for node in available_nodes:
+            if node.node_id in failed_sync_nodes:
+                continue
             try:
                 res = node.commit_receipt(
                     receipt=receipt,
@@ -241,7 +249,7 @@ class LedgerCoordinator:
             if s["available"] and s["integrity_ok"]
         }
         tampered = [s["node_id"] for s in statuses if not s["integrity_ok"]]
-        unique_roots = {r for r in available_roots.values() if r is not None}
+        unique_roots = set(available_roots.values())
         consistent = len(tampered) == 0 and len(unique_roots) <= 1
         return {
             "consistent": consistent,
@@ -278,11 +286,27 @@ class LedgerCoordinator:
 
     def get_session_proof(self, session_id: str) -> dict[str, Any]:
         """Fetch inclusion proof and entry record for a committed session."""
+        if self._use_http_mode():
+            for url in self.node_urls:
+                try:
+                    resp = httpx.get(f"{url}/proofs/{session_id}", timeout=3.0)
+                    if resp.status_code == 200:
+                        return resp.json()
+                except Exception:
+                    continue
+            raise NotFoundError(f"No available ledger node holds session '{session_id}'.")
+
+        tamper_exc: LedgerTamperError | None = None
         for nid in DEFAULT_LEDGER_NODE_IDS:
             node = self.nodes[nid]
             if node.available:
                 try:
                     return node.get_inclusion_proof(session_id)
+                except LedgerTamperError as exc:
+                    tamper_exc = exc
+                    continue
                 except (NotFoundError, QuorumError):
                     continue
+        if tamper_exc is not None:
+            raise tamper_exc
         raise NotFoundError(f"No available ledger node holds session '{session_id}'.")

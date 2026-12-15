@@ -74,6 +74,14 @@ class LedgerNode:
                 raise LedgerTamperError(
                     f"Node '{self.node_id}' hash chain broken at seq {expected_seq}."
                 )
+            if (
+                entry["session_id"] != entry["receipt"]["session_id"]
+                or entry["document_id"] != entry["receipt"]["document_id"]
+                or entry["recipient_id"] != entry["receipt"]["recipient_id"]
+            ):
+                raise LedgerTamperError(
+                    f"Node '{self.node_id}' metadata mismatch against receipt at seq {expected_seq}."
+                )
 
             recomputed_receipt_hash = receipt_digest_hex(entry["receipt"])
             if recomputed_receipt_hash != entry["receipt_sha256"]:
@@ -232,6 +240,14 @@ class LedgerNode:
         self.verify_chain_integrity()
         local_entries = self.storage.fetch_all_entries()
         local_count = len(local_entries)
+        for idx in range(min(local_count, len(peer_entries))):
+            if (
+                local_entries[idx]["entry_hash"] != peer_entries[idx]["entry_hash"]
+                or local_entries[idx]["receipt_sha256"] != peer_entries[idx]["receipt_sha256"]
+            ):
+                raise LedgerTamperError(
+                    f"Node '{self.node_id}' history diverges from peer at seq_index {idx}."
+                )
         if len(peer_entries) <= local_count:
             return 0
 

@@ -12,9 +12,20 @@ dependencies = [
     "fastapi>=0.165.0,<1.0.0",
     "uvicorn>=0.56.0,<1.0.0",
     "pydantic>=2.14.0,<3.0.0",
+    "python-multipart>=0.0.9,<1.0.0",
+    "httpx>=0.29.0,<1.0.0",
     "cryptography>=51.0.0,<52.0.0",
+    "pqcrypto>=0.3.4",
+    "reedsolo>=1.7.0,<2.0.0",
+    "pymupdf>=2.2,<3.0",
+    "pillow>=13.0.0,<14.0.0",
+    "opencv-python>=5.1.0,<6.0.0",
+    "numpy>=2.4.0,<3.0.0",
+    "reportlab>=4.0.0",
     "typer>=0.29.0,<1.0.0",
+    "rich>=15.0.0,<16.0.0",
     "PyYAML>=6.0.0,<7.0.0",
+    "tabulate>=0.10.0,<1.0.0",
 ]
 
 [project.optional-dependencies]

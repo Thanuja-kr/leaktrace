@@ -9,10 +9,10 @@ import secrets
 from typing import Any
 
 from src.crypto.capsules import KeyCapsule, create_key_capsule
-from src.crypto.envelope import encrypt_document
+from src.crypto.envelope import encrypt_document, sha256_hex
 from src.services.config import PROTOCOL_VERSION, Settings
 from src.services.database import Database
-from src.services.errors import NotFoundError, ValidationError
+from src.services.errors import CryptoError, NotFoundError, ValidationError
 from src.services.receipts import decode_public_key_b64
 from src.services.recipients import RecipientService
 from src.watermark.render import validate_pdf_bytes
@@ -253,18 +253,21 @@ class DistributionService:
             raise NotFoundError(
                 f"No authorized key capsule exists for recipient '{recipient_id}' on document '{document_id}'."
             )
-        aad_dict = json.loads(row["aad_json"])
-        return KeyCapsule(
-            document_id=row["document_id"],
-            recipient_id=row["recipient_id"],
-            kem_key_id=row["kem_key_id"],
-            protocol_version=aad_dict["protocol_version"],
-            kem_algorithm=aad_dict["kem_algorithm"],
-            kem_ciphertext=base64.b64decode(row["kem_ciphertext_b64"].encode("ascii")),
-            wrap_nonce=base64.b64decode(row["wrap_nonce_b64"].encode("ascii")),
-            wrapped_cek=base64.b64decode(row["wrapped_cek_b64"].encode("ascii")),
-            aad=row["aad_json"].encode("utf-8"),
-        )
+        try:
+            aad_dict = json.loads(row["aad_json"])
+            return KeyCapsule(
+                document_id=row["document_id"],
+                recipient_id=row["recipient_id"],
+                kem_key_id=row["kem_key_id"],
+                protocol_version=aad_dict["protocol_version"],
+                kem_algorithm=aad_dict["kem_algorithm"],
+                kem_ciphertext=base64.b64decode(row["kem_ciphertext_b64"].encode("ascii"), validate=True),
+                wrap_nonce=base64.b64decode(row["wrap_nonce_b64"].encode("ascii"), validate=True),
+                wrapped_cek=base64.b64decode(row["wrapped_cek_b64"].encode("ascii"), validate=True),
+                aad=row["aad_json"].encode("utf-8"),
+            )
+        except Exception as exc:
+            raise CryptoError("Stored recipient key capsule is malformed.") from exc
 
     def load_document_ciphertext(self, document_id: str) -> tuple[bytes, bytes, bytes, str]:
         """Load (ciphertext, nonce, aad, plaintext_sha256) for authorized decryption."""
@@ -278,10 +281,23 @@ class DistributionService:
         ct_path = Path(row["ciphertext_path"])
         if not ct_path.exists():
             raise NotFoundError(f"Encrypted ciphertext blob missing for '{document_id}'.")
+        ct_bytes = ct_path.read_bytes()
+        if sha256_hex(ct_bytes) != row["ciphertext_sha256"]:
+            raise CryptoError(f"Ciphertext integrity hash mismatch for document '{document_id}'.")
+        try:
+            aad_bytes = row["aad_json"].encode("utf-8")
+            aad_meta = json.loads(row["aad_json"])
+            if aad_meta.get("document_id") != document_id:
+                raise CryptoError("Document AAD document_id mismatch.")
+            nonce = base64.b64decode(row["nonce_b64"].encode("ascii"), validate=True)
+        except CryptoError:
+            raise
+        except Exception as exc:
+            raise CryptoError("Stored encrypted envelope metadata is malformed.") from exc
         return (
-            ct_path.read_bytes(),
-            base64.b64decode(row["nonce_b64"].encode("ascii")),
-            row["aad_json"].encode("utf-8"),
+            ct_bytes,
+            nonce,
+            aad_bytes,
             row["plaintext_sha256"],
         )
 
