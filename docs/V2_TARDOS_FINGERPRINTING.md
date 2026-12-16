@@ -1,0 +1,9 @@
+# Experimental LT2.1 payload
+
+A document is assigned a secret nonce, one bias per column and a distinct binary word per authorized capsule recipient. Python SystemRandom supplies entropy. The local encrypted codebook uses AES-GCM, a fresh 96-bit nonce and the document ID as associated data. Its key lives on the same host. The default configuration is five assumed contributors, 512 symbols, and up to 256 recipients. The generator accepts lengths 64–8192 and assumed coalition sizes 1–32. Physical capacity and calibration budgets may be tighter.
+
+The individual RS(32,16) payload carries 128 data bits and 128 parity bits in its existing schedule. LT2 uses remaining 8×8 luminance blocks, excluding individual active positions. At 150 DPI concatenate the unused positions across pages. Encode a 96-bit book marker, a 128-bit session binding prefix, then the full codeword. The full SHA-256 binding on chain includes the book digest, protocol, document, session, pseudonym and word digest. The marker identifies the book, not an individual.
+
+For each block set the difference between coefficients (2,1) and (1,2) to ±20, preserving their sum before rounding and clipping. Repeat cyclically at least eight times. Average clipped observations and erase magnitudes below 1.6. All marker bits must agree. A mixture can lose the individual binding tag. The analysis therefore lists compatible release records separately from exact tag matches. LT2 uses repetition and erasures, without extra RS parity over codewords.
+
+Capacity equals floor(sum of spare blocks / 8) bits. A 512-symbol payload requires 5888 spare blocks. An insufficient page set raises a capacity error without truncation. The individual per-page minimum and integrated 12-megapixel render budget also apply. Capacity failure after commitment leaves a failed session rather than a release.

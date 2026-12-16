@@ -60,7 +60,7 @@ class LedgerCoordinator:
             for idx, url in enumerate(self.node_urls):
                 fallback_id = DEFAULT_LEDGER_NODE_IDS[idx] if idx < len(DEFAULT_LEDGER_NODE_IDS) else f"node-{idx+1}"
                 try:
-                    resp = httpx.get(f"{url}/status", timeout=3.0)
+                    resp = httpx.get(f"{url}/status", trust_env=False, timeout=3.0)
                     if resp.status_code == 200:
                         statuses.append(resp.json())
                     else:
@@ -75,7 +75,7 @@ class LedgerCoordinator:
         if self._use_http_mode():
             idx = list(DEFAULT_LEDGER_NODE_IDS).index(node_id)
             url = self.node_urls[idx]
-            resp = httpx.post(f"{url}/availability", json={"available": available}, timeout=5.0)
+            resp = httpx.post(f"{url}/availability", json={"available": available}, trust_env=False, timeout=5.0)
             resp.raise_for_status()
             return resp.json()
 
@@ -179,7 +179,7 @@ class LedgerCoordinator:
         errors: list[str] = []
         for url in self.node_urls:
             try:
-                resp = httpx.post(f"{url}/commit", json=payload, timeout=5.0)
+                resp = httpx.post(f"{url}/commit", json=payload, trust_env=False, timeout=5.0)
                 if resp.status_code == 200:
                     results.append(resp.json())
                 else:
@@ -264,7 +264,7 @@ class LedgerCoordinator:
         if self._use_http_mode():
             for url in self.node_urls:
                 try:
-                    resp = httpx.get(f"{url}/entries", timeout=3.0)
+                    resp = httpx.get(f"{url}/entries", trust_env=False, timeout=3.0)
                     if resp.status_code == 200:
                         return resp.json().get("entries", [])
                 except Exception:
@@ -289,7 +289,7 @@ class LedgerCoordinator:
         if self._use_http_mode():
             for url in self.node_urls:
                 try:
-                    resp = httpx.get(f"{url}/proofs/{session_id}", timeout=3.0)
+                    resp = httpx.get(f"{url}/proofs/{session_id}", trust_env=False, timeout=3.0)
                     if resp.status_code == 200:
                         return resp.json()
                 except Exception:

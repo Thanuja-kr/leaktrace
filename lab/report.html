@@ -1,0 +1,30 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>LeakTrace • Session comparison</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.55 system-ui;margin:0;color:#122e40;background:#f1f5f7}main,header>div{max-width:1030px;margin:auto;padding:24px}header{background:#103047;color:white;border-top:5px solid #54d5be}small{font-weight:700;letter-spacing:2px;color:#7fe2cf}h1{font-size:clamp(26px,4vw,38px);margin:10px 0}p{margin:6px 0 16px;max-width:78ch}section,article{border:1px solid #d5dfe6;background:white;border-radius:14px;padding:19px}section{margin:18px 0}#stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}strong{display:block;font-size:30px;color:#076e61}h2{font-size:19px;margin:0 0 8px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:11px 7px;text-align:left;white-space:nowrap;border-bottom:1px solid #dce4e9}th{background:#edf3f7}select,button{font:inherit;padding:7px;border:1px solid #bdcbd4;border-radius:8px;background:white;color:#12384b;margin:4px 10px 12px 0}button{cursor:pointer;background:#086c62;color:white}button:hover{background:#004b42}.warn{color:#9d4c08;background:#fff3de}.ok{color:#046658;font-weight:bold}.scroll{overflow:auto}summary{cursor:pointer}pre{font-size:13px;overflow:auto}footer{font-size:14px;color:#536474} @media(max-width:620px){main,header>div{padding:14px}#stats{grid-template-columns:1fr}article{display:flex;align-items:center;gap:16px;padding:10px 15px}strong{font-size:22px}section{padding:12px}}
+</style>
+<header><div><small>LEAKTRACE &nbsp; / &nbsp; EXPERIMENT 01</small><h1>Can we trace a combined copy?</h1><p>One synthetic PDF, five signed sessions. Compare the original single-copy decoder with a reference-based detector that can return up to three session labels.</p></div></header>
+<main><div id=stats></div>
+<section><h2>Trial results</h2>
+<label>Run <select id=run></select></label>
+<label>Show <select id=filter><option>All cases</option><option>Mixtures</option><option>Controls</option><option>Misses</option></select></label>
+<button onclick="window.print()">Print results</button>
+<p id=caption></p><div class=scroll><table><thead><tr><th>Test</th><th>Target</th><th>Blind extraction</th><th>Lab estimate</th><th>Error ↓</th><th>Margin ↑</th></tr></thead><tbody id=body></tbody></table></div></section>
+<section><h2>How to read the evidence</h2><p>AB means the detector selected both issued copies. The original analyzer reads one embedded identifier. The lab compares the observed signal with averages of stored signals for A–D. Lower error and a larger lead over the runner-up are better. These numbers are not probabilities.</p>
+<p>For the original, E and AE, the lab should abstain. E is a valid individual session deliberately withheld from the lab. V1 can correctly recognize E. The mask covers the left quarter without resizing. It does not test a true crop.</p><details><summary>Session and verification details</summary><pre id=detail></pre></details></section>
+<footer>Research demo only. Receipt checks cover the issued reference files. A mixture estimate does not authenticate a modified PDF or establish who disclosed it. Each run uses the same document design.</footer></main>
+<script>
+const data=/*DATA*/null, runs=Array.isArray(data)?data:[data], el=id=>document.getElementById(id);
+runs.forEach((_,i)=>el('run').add(new Option('Run '+(i+1),i)));
+function update(){
+const d=runs[+el('run').value],rows=d.rows, mix=rows.filter(x=>x.expected!='none'&&x.expected.length>1),controls=rows.filter(x=>x.expected=='none');
+el('stats').replaceChildren();
+for(const [num,t] of [[mix.filter(x=>x.passed).length+' / '+mix.length,'Exact mixture matches'],[controls.filter(x=>x.passed).length+' / '+controls.length,'Controls rejected'],[rows.filter(x=>x.wrong_candidate).length,'Trials with extra labels']]){
+const a=document.createElement('article'),s=document.createElement('strong');s.textContent=num;a.append(s,t);el('stats').append(a)}
+const list=[rows,mix,controls,rows.filter(x=>!x.passed)][el('filter').selectedIndex];
+el('caption').textContent=list.length+' cases shown. Amber indicates a missed target. Summary counts cover the whole run.';
+el('body').replaceChildren();
+for (const x of list){const tr=el('body').insertRow();if(!x.passed)tr.className='warn';
+[x.case,x.expected,x.v1,x.estimate,x.error,x.margin].forEach((v,i)=>{const td=tr.insertCell();td.textContent=typeof v==='number'?v.toFixed(3):v;if(i===3&&x.passed)td.className='ok'})}
+el('detail').textContent=JSON.stringify({...d,rows:undefined},null,2)}
+el('filter').onchange=el('run').onchange=update;update()
+</script></html>

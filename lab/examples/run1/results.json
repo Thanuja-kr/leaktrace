@@ -1,0 +1,247 @@
+{
+  "document": "doc-24d3eee79692a073",
+  "sessions": {
+    "A": "sess-649715474f3c030252243324",
+    "B": "sess-374a52ad381f46bef68acaa8",
+    "C": "sess-00aaba4a784b5b6117638d29",
+    "D": "sess-2ae1ec2c160d9009565ef196",
+    "E": "sess-b5ca72485f8f9d26d34d4fb7"
+  },
+  "verified_references": 5,
+  "mismatched_file_status": "RECORD_VALID_FILE_MISMATCH",
+  "max_error": 0.4,
+  "min_gap": 0.085,
+  "rows": [
+    {
+      "case": "Original without a mark",
+      "expected": "none",
+      "v1": "INCONCLUSIVE",
+      "estimate": "INCONCLUSIVE",
+      "error": 0.95511,
+      "margin": 0.00247,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "dfc27fe8fd70c67a2edeff296eafe46fd92bba68305c164d5bd51ffbc97f8311"
+    },
+    {
+      "case": "Held-out E",
+      "expected": "none",
+      "v1": "E",
+      "estimate": "INCONCLUSIVE",
+      "error": 1.29144,
+      "margin": 0.01765,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "3f3472b92d2cfb3839455139f66e4362e25c9cbc89b633fa655b51fe8b49821f"
+    },
+    {
+      "case": "Issued A",
+      "expected": "A",
+      "v1": "A",
+      "estimate": "A",
+      "error": 0.0,
+      "margin": 0.82125,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "3b45dc7799c76d96401aa93bc1ca8d8a3887de030e870dd19350f10e7db746d5"
+    },
+    {
+      "case": "Issued B",
+      "expected": "B",
+      "v1": "B",
+      "estimate": "B",
+      "error": 0.0,
+      "margin": 0.82125,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "4e0bf4ffc9f9d2acb036aad4aa9116b00eb4c712c7fa52cf41aefd81d463c88f"
+    },
+    {
+      "case": "Issued C",
+      "expected": "C",
+      "v1": "C",
+      "estimate": "C",
+      "error": 0.0,
+      "margin": 0.89145,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "c4fb4afa5b360bfd5225343debca824465260d95d893600411a4800cd4bdc8fc"
+    },
+    {
+      "case": "Issued D",
+      "expected": "D",
+      "v1": "D",
+      "estimate": "D",
+      "error": 0.0,
+      "margin": 0.89145,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "53bb1ff32c474ad3fd11232b30390e307d0ad6f8ff82aed50749ce9ab7ef9ae9"
+    },
+    {
+      "case": "Mean AB",
+      "expected": "AB",
+      "v1": "INCONCLUSIVE",
+      "estimate": "AB",
+      "error": 0.00171,
+      "margin": 0.62213,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "8b9d6b8eea484926099b240796e0fc74be4aa78b942746be882ce6138101cc07"
+    },
+    {
+      "case": "AB / 25% masked",
+      "expected": "AB",
+      "v1": "INCONCLUSIVE",
+      "estimate": "AB",
+      "error": 0.28941,
+      "margin": 0.2711,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "e1ebe34c424980489e9ca3e441133fe4a31902a8be470a30045edc8bb5704748"
+    },
+    {
+      "case": "AB / JPEG 60",
+      "expected": "AB",
+      "v1": "INCONCLUSIVE",
+      "estimate": "AB",
+      "error": 0.08156,
+      "margin": 0.55142,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "3f14ed02a7b8670b34cffdeefbb083bc939fc6b1143e51f2e7067e230bcce62e"
+    },
+    {
+      "case": "AB / mask + JPEG 60",
+      "expected": "AB",
+      "v1": "INCONCLUSIVE",
+      "estimate": "AB",
+      "error": 0.25184,
+      "margin": 0.32539,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "91663956c46507bd1de692a57882ced24591cdcf0f5ec1c198d5813b5015cd54"
+    },
+    {
+      "case": "Mean AC",
+      "expected": "AC",
+      "v1": "INCONCLUSIVE",
+      "estimate": "AC",
+      "error": 0.00222,
+      "margin": 0.57379,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "4a9001ce9f8e158298c1740d47167a7aafb54147ecfe0e52d75a44574769b108"
+    },
+    {
+      "case": "Mean AD",
+      "expected": "AD",
+      "v1": "INCONCLUSIVE",
+      "estimate": "AD",
+      "error": 0.00215,
+      "margin": 0.62182,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "ba30a1175aabc5ac293672c405bcf63a267826efb5d8f809e8d443234d5fb245"
+    },
+    {
+      "case": "Mean BC",
+      "expected": "BC",
+      "v1": "INCONCLUSIVE",
+      "estimate": "BC",
+      "error": 0.00212,
+      "margin": 0.60371,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "71d49fbf9df09bba168d9fb76deb3d657ea962f65cec4545a7f88d336f0f9ca5"
+    },
+    {
+      "case": "Mean BD",
+      "expected": "BD",
+      "v1": "INCONCLUSIVE",
+      "estimate": "BD",
+      "error": 0.00235,
+      "margin": 0.60167,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "9caa4b169606a54e8ec7c2818467706ddfa7b258a8b72dac0af15d6555e6b74b"
+    },
+    {
+      "case": "Mean CD",
+      "expected": "CD",
+      "v1": "INCONCLUSIVE",
+      "estimate": "CD",
+      "error": 0.00208,
+      "margin": 0.66102,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "cbb2bb25816624f388b233abd5948a2bea1ce9c334645173a73bcef1375332c7"
+    },
+    {
+      "case": "Mean ABC",
+      "expected": "ABC",
+      "v1": "INCONCLUSIVE",
+      "estimate": "ABC",
+      "error": 0.01527,
+      "margin": 0.49541,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "20fe771530b709dfcfd4251c0e7a12e57cd64d79b923f172ad29ff373b99fd30"
+    },
+    {
+      "case": "ABC / 25% masked",
+      "expected": "ABC",
+      "v1": "INCONCLUSIVE",
+      "estimate": "ABC",
+      "error": 0.31547,
+      "margin": 0.26197,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "028551ee9a1e14e208c54428657ca3360723e4db2a572f3605fe2bb296698872"
+    },
+    {
+      "case": "ABC / JPEG 60",
+      "expected": "ABC",
+      "v1": "INCONCLUSIVE",
+      "estimate": "ABC",
+      "error": 0.30512,
+      "margin": 0.25049,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "0235d1e0b2def6a4d2e6ff5b82b07a71bf47bc1fa354f04bb983d5b8d21ec9cb"
+    },
+    {
+      "case": "ABC / mask + JPEG 60",
+      "expected": "ABC",
+      "v1": "INCONCLUSIVE",
+      "estimate": "INCONCLUSIVE",
+      "error": 0.42758,
+      "margin": 0.19021,
+      "wrong_candidate": false,
+      "passed": false,
+      "sha256": "fc7563f1e2ae66acf5833c45d2f2dea86097fcec4a930bdff862a9f8f334d5f8"
+    },
+    {
+      "case": "Mean BCD",
+      "expected": "BCD",
+      "v1": "INCONCLUSIVE",
+      "estimate": "BCD",
+      "error": 0.01619,
+      "margin": 0.51408,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "436ba32d534577c0d3349528575d1a2caed2b558a662cecce282e2d4108285d5"
+    },
+    {
+      "case": "Mean AE",
+      "expected": "none",
+      "v1": "INCONCLUSIVE",
+      "estimate": "INCONCLUSIVE",
+      "error": 0.64593,
+      "margin": 0.19362,
+      "wrong_candidate": false,
+      "passed": true,
+      "sha256": "3a014919f037c7f368e09ee8b33c8abe29ad9c870f2f20cbd971a43877e47cd0"
+    }
+  ]
+}

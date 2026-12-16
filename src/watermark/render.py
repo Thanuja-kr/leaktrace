@@ -46,7 +46,7 @@ def validate_pdf_bytes(pdf_bytes: bytes, max_bytes: int = 25 * 1024 * 1024) -> i
             if page_count < 1:
                 raise ValidationError("PDF must contain at least one page.")
             if page_count > MAX_PAGE_COUNT:
-                raise ValidationError(f"PDF exceeds MVP page limit of {MAX_PAGE_COUNT} pages.")
+                raise ValidationError(f"PDF exceeds page limit of {MAX_PAGE_COUNT} pages.")
             return page_count
     except ValidationError:
         raise

@@ -55,7 +55,7 @@ def generate_demo_directive_pdf(save_path: Path | None = None) -> bytes:
 
     story = [
         Paragraph("SYNTHETIC TEST DOCUMENT — FOR ACADEMIC DEMONSTRATION ONLY.", banner_style),
-        Paragraph("LeakTrace Controlled Distribution Directive (SIH26237 MVP)", h1),
+        Paragraph("LeakTrace Controlled Distribution Directive", h1),
         Paragraph(
             f"Issued (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}<br/>"
             "Classification: SYNTHETIC ACADEMIC ARTIFACT (NON-OPERATIONAL)",
