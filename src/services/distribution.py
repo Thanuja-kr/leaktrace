@@ -68,12 +68,15 @@ class DistributionService:
         recipients = [self.recipient_service.require_authorized(rid) for rid in unique_recipient_ids]
 
         document_id = f"doc-{secrets.token_hex(8)}"
+        from time import perf_counter
+        started = perf_counter()
         envelope, cek = encrypt_document(
             plaintext=pdf_bytes,
             document_id=document_id,
             protocol_version=PROTOCOL_VERSION,
         )
 
+        encryption_ms = (perf_counter()-started)*1000
         self.settings.ensure_directories()
         ciphertext_path = (self.settings.packages_dir / f"{document_id}.enc").resolve()
         # Extra defense against path traversal
@@ -169,6 +172,7 @@ class DistributionService:
         )
         doc_record = self.get_document(document_id)
         doc_record["capsules"] = capsules_summary
+        doc_record["encryption_ms"] = encryption_ms
         return doc_record
 
     def list_documents(self) -> list[dict[str, Any]]:

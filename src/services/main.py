@@ -120,7 +120,11 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     container = _get_services()
     application.state.settings = container.settings
     application.state.db = container.db
-    yield
+    try:
+        yield
+    finally:
+        from src.services.v2_api import shutdown
+        shutdown()
 
 
 def _parse_recipient_ids(raw_value: str) -> list[str]:
@@ -150,16 +154,26 @@ def create_app() -> FastAPI:
         version=settings.service_version,
         description=(
             "Offline post-quantum secure multi-recipient document distribution and "
-            "decryption-time forensic leak attribution system (SIH26237)."
+            "decryption-time forensic leak attribution system (LeakTrace)."
         ),
         openapi_tags=OPENAPI_TAGS,
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url=None,
+        redoc_url=None,
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
 
     register_exception_handlers(application)
+
+    @application.get("/docs",include_in_schema=False)
+    @application.get("/redoc",include_in_schema=False)
+    def local_reference():
+        import html
+        entries = "".join(f"<li><code>{method.upper()} {html.escape(route)}</code> — {html.escape(op.get('summary',''))}</li>"
+                          for route,methods in application.openapi()["paths"].items()
+                          for method,op in methods.items() if isinstance(op,dict))
+        return HTMLResponse(f'<title>LeakTrace API</title><link rel="stylesheet" href="/static/css/styles.css"><main><h1>LeakTrace API</h1><a href="/openapi.json">OpenAPI schema</a><ul>{entries}</ul></main>')
+
 
     # Serve ONLY local frontend static assets (never runtime/, keys/, or SQLite DBs)
     frontend_dir = settings.frontend_dir
@@ -502,6 +516,8 @@ def create_app() -> FastAPI:
             "runtime_investigations": runtime_investigations,
         }
 
+    from src.services.v2_api import router
+    application.include_router(router)
     return application
 
 

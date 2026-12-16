@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "leaktrace"
 version = "0.1.0"
-description = "Offline post-quantum secure document distribution and decryption-time forensic attribution system inspired by SIH26237."
+description = "Offline post-quantum secure document distribution and decryption-time forensic attribution system for controlled local research."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -30,6 +30,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "playwright>=1.50,<2",
     "pytest>=9.2.0,<10.0.0",
     "httpx>=0.29.0,<1.0.0",
 ]

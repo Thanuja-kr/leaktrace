@@ -78,6 +78,9 @@ def get_settings() -> Settings:
 
     raw_urls = os.getenv("LEAKTRACE_LEDGER_NODE_URLS", "").strip()
     node_urls = tuple(u.strip().rstrip("/") for u in raw_urls.split(",") if u.strip())
+    import re
+    if any(not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):[0-9]{1,5}", u) for u in node_urls):
+        raise ValueError("Ledger URLs must use localhost or 127.0.0.1 with a local port.")
     ledger_mode = os.getenv("LEAKTRACE_LEDGER_MODE", "http" if node_urls else "local").strip().lower()
 
     return Settings(

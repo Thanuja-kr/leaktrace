@@ -1,0 +1,19 @@
+method,case,truth,selected,outcome,ms,exact_set,true_contributors,extra_candidates
+Blind extraction,single,A,A,MATCHED_COPY,215.68,1,1,0
+Blind extraction,pair,AB,,INCONCLUSIVE,785.49,0,0,0
+Blind extraction,trio,ABC,,INCONCLUSIVE,756.83,0,0,0
+Blind extraction,five,ABCDE,,INCONCLUSIVE,1046.19,0,0,0
+Blind extraction,original,,,INCONCLUSIVE,673.2,1,0,0
+Blind extraction,unrelated,,,INCONCLUSIVE,649.75,1,0,0
+Reference mixture,single,A,A,ESTIMATE,81.81,1,1,0
+Reference mixture,pair,AB,AB,ESTIMATE,73.83,1,2,0
+Reference mixture,trio,ABC,ABC,ESTIMATE,70.34,1,3,0
+Reference mixture,five,ABCDE,,INCONCLUSIVE,82.21,0,0,0
+Reference mixture,original,,,INCONCLUSIVE,70.99,1,0,0
+Reference mixture,unrelated,,,INCONCLUSIVE,82.24,1,0,0
+Tardos-style,single,A,A,MATCHED_COPY,601.87,1,1,0
+Tardos-style,pair,AB,AB,MULTIPLE_CANDIDATES,285.52,1,2,0
+Tardos-style,trio,ABC,ABC,MULTIPLE_CANDIDATES,482.67,1,3,0
+Tardos-style,five,ABCDE,DAB,MULTIPLE_CANDIDATES,518.46,0,3,0
+Tardos-style,original,,,INSUFFICIENT_FINGERPRINT_DATA,374.88,1,0,0
+Tardos-style,unrelated,,,INSUFFICIENT_FINGERPRINT_DATA,400.93,1,0,0

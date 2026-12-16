@@ -1,0 +1,12 @@
+cryptography==50.0.0
+fastapi==0.141.1
+httpx==0.28.1
+numpy==2.3.5
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+pqcrypto==1.0.0
+pydantic==2.13.4
+PyMuPDF==1.26.6
+python-multipart==0.0.32
+reedsolo==1.7.0
+reportlab==4.4.10

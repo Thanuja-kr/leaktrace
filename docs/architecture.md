@@ -22,7 +22,7 @@ flowchart LR
     LN -->|"Ledger Checkpoints & Inclusion Proofs"| SV
 ```
 
-> **Phase 1 Implementation Note:** Currently, only the FastAPI service scaffold in `src/services/main.py` (`GET /health`) and Python package namespaces exist. The five logical roles below define the target architecture to be implemented incrementally across later phases.
+> **implementation Implementation Note:** Currently, only the FastAPI service scaffold in `src/services/main.py` (`GET /health`) and Python package namespaces exist. The five logical roles below define the target architecture to be implemented incrementally across later phases.
 
 ---
 
@@ -36,7 +36,7 @@ flowchart LR
   - Generates or derives per-package symmetric content-encryption keys and wraps them using recipient post-quantum/hybrid encapsulation keys.
   - Embeds pre-decryption forensic binding parameters and signs the encrypted distribution envelope.
   - Publishes issuance commitments (document hash, copy commitment, key/policy metadata, and DA signature — never plaintext) to Ledger Nodes.
-- **Trust Boundary:** Must safeguard DA signing keys and unwatermarked source master files. In the MVP, DA keys are software-managed.
+- **Trust Boundary:** Must safeguard DA signing keys and unwatermarked source master files. In the prototype, DA keys are software-managed.
 
 ### 2.2 Recipient Client (RC)
 
@@ -46,7 +46,7 @@ flowchart LR
   - Unwraps the content key using the recipient's software-managed decryption key.
   - Initiates a decryption session (generating a session nonce/ID and timestamp) and triggers **decryption-time forensic embedding**, producing a copy- and session-bound output artifact.
   - Records a cryptographic decryption-session receipt for asynchronous synchronization to Ledger Nodes when offline transfer occurs.
-- **Trust Boundary:** Operates on the recipient's local workstation (Windows 11 in target environment). Plaintext briefly exists in memory/output once decrypted; therefore, software-only MVP clients cannot fully prevent privileged OS memory/screen capture.
+- **Trust Boundary:** Operates on the recipient's local workstation (Windows 11 in target environment). Plaintext briefly exists in memory/output once decrypted; therefore, software-only clients cannot fully prevent privileged OS memory/screen capture.
 
 ### 2.3 Ledger Nodes (LN)
 
@@ -77,7 +77,7 @@ flowchart LR
 
 ## 3. Codebase Package Mapping
 
-| Directory / Package | Planned Responsibility | Phase 1 Status |
+| Directory / Package | Planned Responsibility | implementation Status |
 |---|---|---|
 | `src/crypto/` | Post-quantum KEM/signature adapters & symmetric AEAD | Package initialized (`__init__.py` only) |
 | `src/fingerprint/` | Copy/session payload encoding & Reed-Solomon ECC | Package initialized (`__init__.py` only) |
@@ -92,8 +92,8 @@ flowchart LR
 
 ---
 
-## 4. MVP Software & Data Constraints
+## 4. Software & Data Constraints
 
-- **Key Management:** Software-managed keys stored locally in excluded directories (`*.key`, `*.pem`, `keys/`). Hardware isolation is not assumed in the MVP.
-- **Documents:** Only synthetic documents are generated and processed in MVP testing and evaluation.
+- **Key Management:** Software-managed keys stored locally in excluded directories (`*.key`, `*.pem`, `keys/`). Hardware isolation is not assumed in the prototype.
+- **Documents:** Only synthetic documents are generated and processed in testing and evaluation.
 - **Attribution Scope:** Output identifies an associated copy and decryption session record, not proof of personal guilt.

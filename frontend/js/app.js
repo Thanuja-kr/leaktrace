@@ -1,593 +1,1064 @@
-(() => {
-  "use strict";
-
-  const PAGE_META = {
-    dashboard: ["Dashboard", "Post-quantum multi-recipient distribution and decryption-time attribution overview"],
-    distribution: ["Secure Distribution", "Single-ciphertext AES-256-GCM encryption and per-recipient ML-KEM-768 capsules"],
-    recipients: ["Recipient Management", "Runtime ML-KEM-768 & ML-DSA-65 registration and future-access revocation"],
-    decryption: ["Secure Decryption", "Signed receipt, 2-of-3 ledger quorum gate, capsule unwrap, and DCT watermark embedding"],
-    ledger: ["Ledger Explorer", "Three-node independent SQLite ledger state, quorum controls, and Merkle proofs"],
-    forensics: ["Forensic Analyzer", "Blind DCT extraction, commitment validation, and downloadable evidence reports"],
-    verifier: ["Evidence Verifier", "Standalone offline verification using independently trusted public keys"],
-    research: ["Research & Evaluation", "Measured empirical latencies, scaling overheads, and watermark robustness"],
-    about: ["About LeakTrace", "SIH26237 architecture, security assumptions, MVP limitations, and research roadmap"]
-  };
-
-  function el(id) { return document.getElementById(id); }
-
-  function esc(val) {
-    return String(val ?? "").replace(/[&<>"']/g, (ch) => (
-      { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch]
-    ));
-  }
-
-  function showLoading(text = "Processing...") {
-    el("loading-text").textContent = text;
-    el("loading-overlay").classList.add("visible");
-  }
-
-  function hideLoading() {
-    el("loading-overlay").classList.remove("visible");
-  }
-
-  function toast(message, kind = "info") {
-    const box = document.createElement("div");
-    box.className = `toast ${kind}`;
-    box.textContent = message;
-    el("toast-container").appendChild(box);
-    setTimeout(() => box.remove(), 5200);
-  }
-
-  async function apiFetch(url, options = {}) {
-    const resp = await fetch(url, options);
-    let data = null;
-    const ct = resp.headers.get("content-type") || "";
-    if (ct.includes("application/json")) {
-      data = await resp.json();
-    } else {
-      data = await resp.text();
-    }
-    if (!resp.ok) {
-      const errMsg = data?.error?.message || data?.detail || `HTTP ${resp.status}`;
-      throw new Error(errMsg);
-    }
-    return data;
-  }
-
-  function badge(text, kind = "info") {
-    return `<span class="badge badge-${kind}">${esc(text)}</span>`;
-  }
-
-  function switchPage(pageId) {
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.page === pageId);
-    });
-    document.querySelectorAll(".page").forEach((pg) => {
-      pg.classList.toggle("active", pg.id === `page-${pageId}`);
-    });
-    const [title, sub] = PAGE_META[pageId] || ["LeakTrace", ""];
-    el("page-heading").textContent = title;
-    el("page-subheading").textContent = sub;
-  }
-
-  // --- Refreshers ---
-  async function loadDashboard() {
-    const data = await apiFetch("/api/dashboard");
-    const m = data.metrics;
-    el("kpi-docs").textContent = m.total_encrypted_documents;
-    el("kpi-recipients").textContent = `${m.authorized_recipients} / ${m.total_recipients}`;
-    el("kpi-sessions").textContent = m.completed_decryption_sessions;
-    el("kpi-receipts").textContent = m.committed_receipts;
-    el("kpi-investigations").textContent = m.forensic_investigations;
-
-    const cluster = data.ledger_cluster;
-    el("kpi-quorum").textContent = `${cluster.available_count}/3`;
-    el("kpi-quorum-sub").textContent = cluster.quorum_ready ? "Quorum ready (2-of-3)" : "Quorum BLOCKED (<2 nodes)";
-
-    const ok = data.health.status === "ok";
-    el("health-pill").className = `badge ${ok ? "badge-ok" : "badge-err"}`;
-    el("health-pill").textContent = ok ? `API OK v${data.health.version}` : "API Degraded";
-    el("dash-system-health").className = `badge ${ok ? "badge-ok" : "badge-err"}`;
-    el("dash-system-health").textContent = ok ? "Healthy" : "Degraded";
-
-    el("dash-nodes-list").innerHTML = cluster.nodes.map((n) => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:var(--bg-panel);border-radius:8px;border:1px solid var(--border);">
-        <div>
-          <strong>${esc(n.node_id)}</strong>
-          <div class="mono" style="color:var(--text-dim);">Entries: ${n.entry_count} | Integrity: ${n.integrity_ok ? "OK" : "TAMPERED"}</div>
-        </div>
-        ${n.available ? badge("ONLINE", "ok") : badge("OFFLINE", "err")}
-      </div>
-    `).join("");
-
-    const acts = data.recent_activity || [];
-    el("activity-tbody").innerHTML = acts.length
-      ? acts.map((a) => `
-        <tr>
-          <td class="mono">${esc(a.created_at)}</td>
-          <td>${badge(a.event_type, "info")}</td>
-          <td>${esc(a.actor)}</td>
-          <td>${esc(a.summary)}</td>
-        </tr>`).join("")
-      : `<tr><td colspan="4" style="color:var(--text-dim);">No activity recorded yet.</td></tr>`;
-  }
-
-  async function loadRecipients() {
-    const data = await apiFetch("/api/recipients");
-    const recs = data.recipients || [];
-
-    el("recipients-tbody").innerHTML = recs.length
-      ? recs.map((r) => `
-        <tr>
-          <td class="mono">${esc(r.recipient_id)}</td>
-          <td>${esc(r.name)}</td>
-          <td>${esc(r.department)}</td>
-          <td class="mono">${esc(r.kem_key_id)}</td>
-          <td class="mono">${esc(r.dsa_key_id)}</td>
-          <td>${r.authorized ? badge("AUTHORIZED", "ok") : badge("REVOKED", "err")}</td>
-          <td>
-            ${r.authorized
-              ? `<button class="btn btn-danger btn-sm" data-revoke="${esc(r.recipient_id)}">Revoke</button>`
-              : `<button class="btn btn-secondary btn-sm" data-auth="${esc(r.recipient_id)}">Authorize</button>`}
-          </td>
-        </tr>`).join("")
-      : `<tr><td colspan="7" style="color:var(--text-dim);">No recipients registered. Click "Initialize 3 Demo Recipients".</td></tr>`;
-
-    // Update distribution checkboxes & decryption recipient selector
-    const authRecs = recs.filter((r) => r.authorized);
-    el("dist-recipient-checks").innerHTML = authRecs.length
-      ? authRecs.map((r) => `
-        <label class="checkbox-item">
-          <input type="checkbox" name="dist_rec" value="${esc(r.recipient_id)}" checked />
-          <span><strong>${esc(r.name)}</strong> (${esc(r.department)}) — <span class="mono">${esc(r.recipient_id)}</span></span>
-        </label>`).join("")
-      : `<div style="color:var(--text-dim);font-size:0.84rem;">No authorized recipients available.</div>`;
-
-    el("dec-recipient").innerHTML = authRecs.length
-      ? authRecs.map((r) => `<option value="${esc(r.recipient_id)}">${esc(r.name)} (${esc(r.department)})</option>`).join("")
-      : `<option value="">No authorized recipients</option>`;
-
-    document.querySelectorAll("[data-revoke]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        try {
-          showLoading("Revoking recipient authorization...");
-          await apiFetch(`/api/recipients/${encodeURIComponent(btn.dataset.revoke)}/revoke`, { method: "POST" });
-          toast(`Revoked ${btn.dataset.revoke}`, "success");
-          await refreshAll();
-        } catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-      });
-    });
-
-    document.querySelectorAll("[data-auth]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        try {
-          showLoading("Authorizing recipient...");
-          await apiFetch(`/api/recipients/${encodeURIComponent(btn.dataset.auth)}/authorize`, { method: "POST" });
-          toast(`Authorized ${btn.dataset.auth}`, "success");
-          await refreshAll();
-        } catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-      });
-    });
-  }
-
-  async function loadDocuments() {
-    const data = await apiFetch("/api/documents");
-    const docs = data.documents || [];
-
-    el("docs-tbody").innerHTML = docs.length
-      ? docs.map((d) => `
-        <tr>
-          <td class="mono">${esc(d.document_id)}</td>
-          <td><strong>${esc(d.title)}</strong><div class="mono" style="color:var(--text-dim);">${esc(d.original_filename)}</div></td>
-          <td>${d.page_count}</td>
-          <td class="mono">${d.plaintext_size_bytes} B / ${d.ciphertext_size_bytes} B</td>
-          <td>${d.capsules.map((c) => badge(c.recipient_name, "info")).join(" ")}</td>
-          <td class="mono">${esc(d.plaintext_sha256.slice(0, 20))}...</td>
-        </tr>`).join("")
-      : `<tr><td colspan="6" style="color:var(--text-dim);">No encrypted documents distributed yet.</td></tr>`;
-
-    el("dec-document").innerHTML = docs.length
-      ? docs.map((d) => `<option value="${esc(d.document_id)}">${esc(d.title)} (${esc(d.document_id)})</option>`).join("")
-      : `<option value="">No documents available</option>`;
-  }
-
-  async function loadSessions() {
-    const data = await apiFetch("/api/decryption/sessions");
-    const sessions = data.sessions || [];
-    el("sessions-tbody").innerHTML = sessions.length
-      ? sessions.map((s) => `
-        <tr>
-          <td class="mono">${esc(s.session_id)}</td>
-          <td class="mono">${esc(s.document_id)}</td>
-          <td class="mono">${esc(s.recipient_id)}</td>
-          <td>${badge(s.state, s.state === "RELEASED" ? "ok" : s.state === "FAILED" ? "err" : "warn")}</td>
-          <td class="mono">${esc(s.fingerprint_id || "-")}</td>
-          <td class="mono">${s.watermark_psnr != null ? `${s.watermark_psnr.toFixed(2)} dB / ${s.watermark_ber.toFixed(4)}` : "-"}</td>
-          <td>${s.state === "RELEASED"
-            ? `<a class="btn btn-primary btn-sm" href="/api/decryption/sessions/${encodeURIComponent(s.session_id)}/download">Download PDF</a>`
-            : `<span style="color:var(--text-dim);">${esc(s.error_message || "Not released")}</span>`}</td>
-        </tr>`).join("")
-      : `<tr><td colspan="7" style="color:var(--text-dim);">No decryption sessions executed yet.</td></tr>`;
-  }
-
-  async function loadLedger() {
-    const cluster = await apiFetch("/api/ledger/nodes");
-    const qBadge = el("ledger-quorum-badge");
-    qBadge.className = `badge ${cluster.quorum_ready ? "badge-ok" : "badge-err"}`;
-    qBadge.textContent = cluster.quorum_ready
-      ? `Quorum Active (${cluster.available_count}/3 Online)`
-      : `Quorum BLOCKED (${cluster.available_count}/3 Online)`;
-
-    el("ledger-nodes-grid").innerHTML = cluster.nodes.map((n) => `
-      <div class="node-card ${n.available ? "online" : "offline"}">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong>${esc(n.node_id.toUpperCase())}</strong>
-          ${n.available ? badge("ONLINE", "ok") : badge("UNAVAILABLE", "err")}
-        </div>
-        <div class="mono" style="color:var(--text-muted);margin-bottom:6px;">Key ID: ${esc(n.key_id)}</div>
-        <div class="mono" style="color:var(--text-muted);margin-bottom:6px;">Entries: ${n.entry_count} | Integrity: ${n.integrity_ok ? "VERIFIED" : "TAMPERED"}</div>
-        <div class="mono" style="color:var(--text-dim);margin-bottom:12px;">Root: ${esc(n.merkle_root ? n.merkle_root.slice(0, 24) + "..." : "Empty")}</div>
-        <button class="btn btn-sm ${n.available ? "btn-danger" : "btn-primary"}" data-toggle-node="${esc(n.node_id)}" data-target="${!n.available}">
-          ${n.available ? "Simulate Node Offline" : "Restore Node"}
-        </button>
-      </div>
-    `).join("");
-
-    document.querySelectorAll("[data-toggle-node]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const nid = btn.dataset.toggleNode;
-        const avail = btn.dataset.target === "true";
-        try {
-          showLoading(`${avail ? "Restoring" : "Taking offline"} ${nid}...`);
-          await apiFetch(`/api/ledger/nodes/${encodeURIComponent(nid)}/availability`, {
+"use strict";
+const $ = (s) => document.querySelector(s),
+  main = $("main"),
+  dialog = $("dialog"),
+  enc = encodeURIComponent;
+const pages = {
+  home: "Dashboard",
+  protect: "Secure Distribution",
+  people: "Recipient Management",
+  decrypt: "Secure Decryption",
+  ledger: "Receipt Ledger",
+  chain: "Blockchain Explorer",
+  collusion: "Collusion Analyzer",
+  scan: "Forensic Analyzer",
+  verify: "Evidence Verifier",
+  research: "Research and Evaluation",
+  demo: "Interactive Demo",
+  about: "About & Limitations",
+};
+const paths = {
+  home: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  protect: "M5 2h10l5 5v15H5zM14 2v6h6M9 14l2 2 5-5",
+  people:
+    "M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2a7 5 0 0 1 14 0v2M16 4q7 4 0 8M18 15q4 1 4 6",
+  decrypt: "M4 10h16v12H4zM8 10V7a5 5 0 0 1 10 0M12 15v3",
+  ledger: "M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4",
+  scan: "M16 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M14 15l7 7M6 10h6",
+  verify: "M12 2l9 4v5q0 7-9 11Q3 18 3 11V6zM8 12l3 3 5-6",
+  research: "M3 3v18h19M8 16v-5M13 16V5M18 16V8",
+  demo: "M6 3v18l15-9z",
+  about: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.5",
+  refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
+  upload: "M12 16V3M6 9l6-6 6 6M3 16v5h18v-5",
+  check: "M3 12l6 6L21 6",
+};
+const icon = (k) =>
+  `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[k] || paths[{ study: "demo", chain: "ledger", collusion: "scan" }[k]]}"/></svg>`;
+const esc = (v) =>
+  String(v ?? "—").replace(/[&<>"']/g, (x) => "&#" + x.charCodeAt(0) + ";");
+const date = (t) => (t ? new Date(t).toLocaleString() : "—");
+const btn = (label, act, primary = false, disabled = false) =>
+  `<button data-act="${esc(act)}" class="${primary ? "primary" : ""}" ${disabled ? "disabled" : ""}>${esc(label)}</button>`;
+const link = (label, path, cls = "") =>
+  `<a class="button ${cls}" href="#${esc(path)}">${esc(label)}</a>`;
+const download = (label, path) =>
+  `<a class="button" download href="/api/${esc(path)}">${label}</a>`;
+const badge = (v, k = "") => `<span class="badge ${k}">${esc(v)}</span>`;
+const fields = (obj) =>
+  `<dl>${Object.entries(obj)
+    .map(
+      ([k, v]) =>
+        `<div><dt>${esc(k.replaceAll("_", " "))}</dt><dd>${esc(v)}</dd></div>`,
+    )
+    .join("")}</dl>`;
+const panel = (title, body) =>
+  `<section><h2>${esc(title)}</h2>${body}</section>`;
+const row = (s) => `<div class="row">${s}</div>`;
+const raw = (v) => `<pre>${esc(JSON.stringify(v, null, 2))}</pre>`;
+const table = (cols, rows) =>
+  rows.length
+    ? `<div class="scroll"><table><thead><tr>${cols.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+    : "<p>No records available.</p>";
+const sessions = "decryption/sessions",
+  investigations = "forensics/investigations";
+async function api(path, data, blob = false) {
+  const form = data instanceof FormData;
+  let r;
+  try {
+    r = await fetch(
+      "/api/" + path,
+      data
+        ? {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ available: avail }),
-          });
-          toast(`${nid} is now ${avail ? "ONLINE" : "OFFLINE"}`, avail ? "success" : "info");
-          await refreshAll();
-        } catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-      });
-    });
-
-    const recData = await apiFetch("/api/ledger/receipts");
-    const receipts = recData.receipts || [];
-    el("ledger-receipts-tbody").innerHTML = receipts.length
-      ? receipts.map((r) => `
-        <tr>
-          <td class="mono">#${r.seq_index}</td>
-          <td class="mono">${esc(r.session_id)}</td>
-          <td class="mono">${esc(r.recipient_id)}</td>
-          <td class="mono">${esc(r.entry_hash.slice(0, 18))}...</td>
-          <td><button class="btn btn-secondary btn-sm" data-proof="${esc(r.session_id)}">Inspect Proof</button></td>
-        </tr>`).join("")
-      : `<tr><td colspan="5" style="color:var(--text-dim);">No receipts committed yet.</td></tr>`;
-
-    document.querySelectorAll("[data-proof]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        try {
-          const proof = await apiFetch(`/api/ledger/proofs/${encodeURIComponent(btn.dataset.proof)}`);
-          el("merkle-proof-box").textContent = JSON.stringify(proof, null, 2);
-        } catch (err) { toast(err.message, "error"); }
-      });
-    });
+            body: form ? data : JSON.stringify(data),
+            headers: form ? {} : { "Content-Type": "application/json" },
+          }
+        : { cache: "no-store" },
+    );
+  } catch {
+    throw Error(
+      "Connection lost. Check the local server and recent records before retrying.",
+    );
   }
-
-  async function loadForensics() {
-    const data = await apiFetch("/api/forensics/investigations");
-    const list = data.investigations || [];
-    el("investigations-tbody").innerHTML = list.length
-      ? list.map((i) => `
-        <tr>
-          <td class="mono">${esc(i.investigation_id)}</td>
-          <td>${esc(i.analyzed_filename)}</td>
-          <td>${badge(i.outcome, i.outcome === "MATCHED_COPY" ? "ok" : i.outcome === "INCONCLUSIVE" ? "warn" : "err")}</td>
-          <td class="mono">${esc(i.associated_recipient_id || "-")} / ${esc(i.decryption_session_id || "-")}</td>
-          <td>
-            <a class="btn btn-secondary btn-sm" href="/api/forensics/investigations/${encodeURIComponent(i.investigation_id)}/evidence.json">Evidence JSON</a>
-            <a class="btn btn-primary btn-sm" href="/api/forensics/investigations/${encodeURIComponent(i.investigation_id)}/report.pdf">PDF Report</a>
-          </td>
-        </tr>`).join("")
-      : `<tr><td colspan="5" style="color:var(--text-dim);">No forensic analyses executed yet.</td></tr>`;
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    throw Error(
+      d.error?.message ||
+        d.detail?.[0]?.msg ||
+        d.detail ||
+        "Request failed (" + r.status + ")",
+    );
   }
-
-  async function loadResearch() {
-    const data = await apiFetch("/api/research/metrics");
-    const summary = data.benchmark_summary;
-    const badgeEl = el("res-eval-badge");
-    badgeEl.className = `badge ${data.evaluated ? "badge-ok" : "badge-warn"}`;
-    badgeEl.textContent = data.evaluated ? "Evaluated" : "Not evaluated";
-
-    const kpiDefs = [
-      ["AES Encrypt (ms)", summary?.aes_encrypt_ms],
-      ["AES Decrypt (ms)", summary?.aes_decrypt_ms],
-      ["ML-KEM Encaps/Decaps (ms)", summary?.mlkem_total_ms],
-      ["ML-DSA Sign/Verify (ms)", summary?.mldsa_total_ms],
-      ["Watermark Embed (ms)", summary?.watermark_embed_ms],
-      ["Watermark Extract (ms)", summary?.watermark_extract_ms],
-      ["Ledger 2-of-3 Commit (ms)", summary?.ledger_commit_ms],
-      ["Full Forensic Analysis (ms)", summary?.forensic_analysis_ms],
-    ];
-    el("research-kpis").innerHTML = kpiDefs.map(([label, val]) => `
-      <div class="kpi-card">
-        <div class="kpi-label">${esc(label)}</div>
-        <div class="kpi-value" style="font-size:1.3rem;">${val != null ? Number(val).toFixed(2) : "Not evaluated"}</div>
-      </div>
-    `).join("");
-
-    const rob = data.robustness_results || [];
-    el("robustness-tbody").innerHTML = rob.length
-      ? rob.map((r) => `
-        <tr>
-          <td>${esc(r.transformation)}</td>
-          <td>${r.extracted === "True" ? badge("YES", "ok") : badge("NO", "err")}</td>
-          <td class="mono">${esc(r.ber)}</td>
-          <td class="mono">${esc(r.psnr_db)}</td>
-          <td class="mono">${esc(r.ssim)}</td>
-          <td class="mono">${esc(r.extract_latency_ms)}</td>
-        </tr>`).join("")
-      : `<tr><td colspan="6" style="color:var(--text-dim);">Not evaluated — run benchmark suite to generate empirical CSV measurements.</td></tr>`;
-
-    const sc = data.ciphertext_scaling || [];
-    el("scaling-tbody").innerHTML = sc.length
-      ? sc.map((s) => `
-        <tr>
-          <td class="mono">${esc(s.recipient_count)}</td>
-          <td class="mono">${esc(s.plaintext_size_bytes)}</td>
-          <td class="mono">${esc(s.ciphertext_size_bytes)}</td>
-          <td class="mono">${esc(s.total_capsule_bytes)}</td>
-          <td class="mono">${esc(s.encrypt_latency_ms)}</td>
-        </tr>`).join("")
-      : `<tr><td colspan="5" style="color:var(--text-dim);">Not evaluated — run benchmark suite.</td></tr>`;
-
-    const rt = data.runtime_sessions || [];
-    el("runtime-metrics-tbody").innerHTML = rt.length
-      ? rt.map((s) => `
-        <tr>
-          <td class="mono">${esc(s.session_id)}</td>
-          <td class="mono">${s.watermark_psnr != null ? Number(s.watermark_psnr).toFixed(2) : "Not evaluated"}</td>
-          <td class="mono">${s.watermark_ber != null ? Number(s.watermark_ber).toFixed(4) : "Not evaluated"}</td>
-          <td class="mono">${s.embed_latency_ms != null ? Number(s.embed_latency_ms).toFixed(2) : "Not evaluated"}</td>
-          <td class="mono">${s.decryption_latency_ms != null ? Number(s.decryption_latency_ms).toFixed(2) : "Not evaluated"}</td>
-          <td class="mono">${esc(s.ciphertext_size_bytes)}</td>
-        </tr>`).join("")
-      : `<tr><td colspan="6" style="color:var(--text-dim);">Not evaluated — complete a decryption session first.</td></tr>`;
+  return blob ? r.blob() : r.json();
+}
+function form(data) {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(data)) if (v != null) f.append(k, v);
+  return f;
+}
+let page,
+  sub,
+  id,
+  busy = false,
+  revision = 0,
+  timer,
+  preview,
+  people = [],
+  docs = [],
+  nodes = [],
+  records = [],
+  dist = {},
+  dec = {},
+  suspect,
+  evidence,
+  pdf,
+  result,
+  localState;
+function toast(t) {
+  $("#toast").textContent = t;
+  clearTimeout(timer);
+  timer = setTimeout(() => ($("#toast").textContent = ""), 3500);
+}
+function show(html) {
+  main.innerHTML = html;
+  main.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+function popup(html) {
+  dialog.innerHTML = html + btn("Close", "close");
+  dialog.showModal();
+}
+function confirmAction(t, act) {
+  popup(
+    panel("Confirm change", `<p>${esc(t)}</p>` + btn("Confirm", act, true)),
+  );
+}
+const flow = {
+  protect:
+    "PDF validation • Encryption preparation • AES-256-GCM encryption • Recipient key protection • Package storage • Distribution",
+  decrypt:
+    "Authorization • Session creation • Fingerprint generation • Receipt signing • Quorum verification • Decryption • Watermark embedding • PDF preparation",
+  scan: "Document reading • Watermark extraction • Fingerprint recovery • Commitment check • Session lookup • Signature verification • Merkle inclusion • Quorum check • Report preparation",
+  verify:
+    "Record validation • Signature and fingerprint checks • Entry binding • Proof and quorum checks",
+  people: "ML-KEM-768 and ML-DSA-65 key registration",
+};
+function processing(t, k = page) {
+  show(
+    `<section class="center"><div class="scanner"><img src="/static/assets/shield.svg" alt=""></div><h2>${esc(t)}</h2><progress aria-label="Processing"></progress><p>${flow[k] || "Waiting for the local service"}</p></section>`,
+  );
+}
+function fail(e) {
+  show(
+    panel(
+      page === "decrypt" ? "Decryption unavailable" : "Request unsuccessful",
+      `<p role="alert" class="bad">${esc(e.message)}</p>` +
+        btn("Return", "return"),
+    ),
+  );
+}
+function go(path) {
+  if (location.hash === "#" + path) render();
+  else location.hash = path;
+}
+async function run(title, fn, k) {
+  if (busy) return;
+  busy = true;
+  revision++;
+  dialog.close();
+  processing(title, k);
+  const origin = location.hash;
+  let next, err;
+  try {
+    next = await fn();
+  } catch (e) {
+    err = e;
   }
-
-  async function refreshAll() {
-    await Promise.all([
-      loadDashboard(),
-      loadRecipients(),
-      loadDocuments(),
-      loadSessions(),
-      loadLedger(),
-      loadForensics(),
-      loadResearch(),
-    ]);
+  busy = false;
+  if (origin !== location.hash) {
+    toast(err?.message || "Request completed");
+    return render();
   }
-
-  // --- Action Handlers ---
-  async function handleRunDemo() {
-    try {
-      showLoading("Running full PQC distribution, ledger quorum, watermarking & forensics demo...");
-      const res = await apiFetch("/api/demo/run", { method: "POST" });
-      const sess = res.decryption_session;
-      const inv = res.forensic_investigation;
-      const ver = res.standalone_verification;
-      el("demo-result-box").innerHTML = `
-        <div class="notice-banner" style="background:rgba(16,185,129,0.1);border-color:rgba(16,185,129,0.4);color:#a7f3d0;">
-          <strong>Demo Completed:</strong> Outcome ${badge(inv.outcome, "ok")} |
-          Standalone Verifier ${badge(ver.final_status, "ok")}
-          <div class="mono" style="margin-top:6px;">
-            Doc: ${esc(res.distributed_document.document_id)} |
-            Session: ${esc(sess.session_id)} |
-            Recipient: ${esc(inv.associated_recipient_id)} (${esc(inv.recipient_department)}) |
-            PSNR: ${sess.watermark_psnr.toFixed(2)} dB
-          </div>
-          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-            <a class="btn btn-primary btn-sm" href="/api/decryption/sessions/${encodeURIComponent(sess.session_id)}/download">Download Marked PDF</a>
-            <a class="btn btn-secondary btn-sm" href="/api/forensics/investigations/${encodeURIComponent(inv.investigation_id)}/evidence.json">Evidence JSON</a>
-            <a class="btn btn-secondary btn-sm" href="/api/forensics/investigations/${encodeURIComponent(inv.investigation_id)}/report.pdf">PDF Report</a>
-          </div>
-        </div>`;
-      toast("End-to-end demonstration completed and verified.", "success");
-      await refreshAll();
-    } catch (err) {
-      toast(`Demo failed: ${err.message}`, "error");
-    } finally {
-      hideLoading();
-    }
+  if (err) return fail(err);
+  toast("Request completed");
+  go(next || page);
+}
+const localTip="LeakTrace operates using local application services, local cryptographic processing and local data storage. Public internet access is not required during normal operation."
+function operationStrip(){
+ const v=localState
+ if(!v)return badge('Checking local services')
+ if(!v.operational)return badge('LOCAL SERVICE UNAVAILABLE','bad')
+ const items=[['Operating mode',v.verified?'Local / Offline-capable':'Offline readiness unverified'],['Local services','Operational'],['Blockchain network',v.available==null?'Unverified':v.available+'/3 validators available'],['Quorum',v.available==null?'Unverified':v.quorum?'Satisfied':'Unavailable'],['Data storage',v.local?'Local':'Check settings'],['Internet dependency',v.verified?'None required':'Unverified']]
+ return items.map(([k,value],i)=>`<div><small>${k}</small><strong class="${i===3&&!v.quorum?'warn':''}">${value}</strong></div>`).join('')
+}
+async function health(){
+ const h=$('#health')
+ try{
+ const response=await fetch('/api/v2/operation',{cache:'no-store',signal:AbortSignal.timeout(15000)})
+ if(!response.ok)throw Error()
+ localState=await response.json()
+ }catch{localState={operational:false}}
+ h.title=localState.verified?localTip:'Local service readiness'
+ h.className=localState.operational?(localState.verified?'ok':'warn'):'bad'
+ h.innerHTML=icon('verify')+(localState.operational?(localState.verified?'Local / Offline-capable':'Offline readiness unverified'):'Local service unavailable')
+ const strip=$('#operation')
+ if(strip)strip.innerHTML=operationStrip()
+}
+$("nav").innerHTML = Object.entries(pages)
+  .map(
+    ([k, v], i) =>
+      ([
+        "Workspace",
+        "Distribution",
+        "",
+        "",
+        "Investigation",
+        "",
+        "",
+        "Insights",
+        "",
+        "",
+      ][i]
+        ? `<small>${["Workspace", "Distribution", "", "", "Investigation", "", "", "Insights"][i]}</small>`
+        : "") + `<a title="${v}" href="#${k}">${icon(k)}<span>${v}</span></a>`,
+  )
+  .join("");
+$("#menu").onclick = () => document.body.classList.toggle("compact");
+$("#refresh").innerHTML = icon("refresh");
+$("#refresh").onclick = () => {
+  if (!busy) {
+    health();
+    render();
+    toast("Refreshing local records");
   }
+};
+$("#start").insertAdjacentHTML("afterbegin", icon("demo"));
+const nameOf = (id) => people.find((r) => r.recipient_id === id)?.name || id;
+const docOf = (id) => docs.find((r) => r.document_id === id)?.title || id;
+function network(c) {
+  return (
+    `<div class="network"><svg viewBox="0 0 300 160" preserveAspectRatio="none">${c.nodes.map((n, i) => `<path class="${n.available && n.integrity_ok ? "live" : ""}" d="M150 72 L${[50, 150, 250][i]} 136"/>`).join("")}</svg><img src="/static/assets/shield.svg" alt=""><div class="nodes">${c.nodes.map((n, i) => `<button data-act="node:${i}" class="${n.available && n.integrity_ok ? "ok" : "bad"}">${icon("ledger")}<strong>Node ${i + 1}</strong><span>${n.available ? "Online" : "Offline"}</span><small>${n.entry_count} entries · ${n.integrity_ok ? "Intact" : "Check integrity"}</small></button>`).join("")}</div></div>` +
+    row(
+      badge(
+        c.quorum_ready ? "Quorum ready" : "Quorum blocked",
+        c.quorum_ready ? "ok" : "bad",
+      ) +
+        badge(
+          c.consistent ? "Consistent" : "Inconsistent",
+          c.consistent ? "ok" : "warn",
+        ) +
+        link("Explore →", "ledger"),
+    )
+  );
+}
+function dashboard(d, verified) {
+  const m = d.metrics,
+    c = d.ledger_cluster;
+  const cards = [
+    ["protect", "Protected Documents", m.total_encrypted_documents],
+    ["people", "Authorized Recipients", m.authorized_recipients],
+    ["decrypt", "Completed Decryptions", m.completed_decryption_sessions],
+    ["ledger", "Verified Receipts", verified],
+    ["scan", "Investigations", m.forensic_investigations],
+    ["ledger", "Ledger Availability", c.available_count],
+  ];
+  const dates = [...new Set(docs.map((x) => x.created_at.slice(0, 10)))]
+    .sort()
+    .slice(-7);
+  const counts = dates.map(
+    (t) => docs.filter((x) => x.created_at.slice(0, 10) === t).length,
+  );
+  return (
+    `<div class="metrics">${cards.map(([k, l, v], i) => `<a href="#${k}" class="metric"><i>${icon(i === 3 ? "verify" : k)}</i><div>${l}<strong><span data-count="${v}">${v}</span>${i === 5 ? " / 3" : ""}</strong></div></a>`).join("")}</div>
+ <div class="split"><div>${panel("Recent activity", `<div class="timeline">${d.recent_activity.map((a) => `<article>${icon(a.event_type.includes("RECIPIENT") ? "people" : a.event_type.includes("DECRYPT") ? "decrypt" : "protect")}<div>${esc(a.summary)}<small>${esc(a.actor)} · ${date(a.created_at)}</small></div></article>`).join("") || "<p>Protect a document to begin.</p>"}</div>`)}</div>
+ ${panel("Ledger health", network(c))}</div>` +
+    panel(
+      "Quick actions",
+      `<div class="actions">${["protect", "people/add", "decrypt", "scan", "verify"].map((k, i) => `<a href="#${k}">${icon(k.split("/")[0])}${["Protect Document", "Add Recipient", "Decrypt Document", "Investigate Document", "Verify Evidence"][i]} ↗</a>`).join("")}</div>`,
+    ) +
+    panel(
+      "Security workflow",
+      row(
+        ["protect", "decrypt", "ledger", "scan", "verify"]
+          .map((k) => link(pages[k], k))
+          .join(" → "),
+      ),
+    ) +
+    (dates.length
+      ? panel(
+          "Documents protected by date",
+          dates
+            .map(
+              (t, i) =>
+                `<p>${esc(t)} <meter max="${Math.max(...counts)}" value="${counts[i]}"></meter> ${counts[i]}</p>`,
+            )
+            .join(""),
+        )
+      : "")
+  );
+}
 
-  function renderInvestigationResult(inv) {
-    const cls = inv.outcome === "MATCHED_COPY" ? "ok" : inv.outcome === "INCONCLUSIVE" ? "warn" : "err";
-    return `
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        <div>Final Outcome: ${badge(inv.outcome, cls)}</div>
-        <div class="mono">File: ${esc(inv.analyzed_filename)} | SHA-256: ${esc(inv.analyzed_file_sha256.slice(0, 24))}...</div>
-        <div class="mono">Associated Document: ${esc(inv.associated_document_id || "None")}</div>
-        <div class="mono">Associated Recipient: ${esc(inv.associated_recipient_id || "None")} (${esc(inv.recipient_department || "N/A")})</div>
-        <div class="mono">Decryption Session: ${esc(inv.decryption_session_id || "None")}</div>
-        <div class="mono">Checks — Extraction: ${esc(inv.extraction_status)} | Commitment: ${esc(inv.fingerprint_commitment_status)} | Sig: ${esc(inv.recipient_signature_status)} | Merkle: ${esc(inv.merkle_proof_status)} | Quorum: ${esc(inv.ledger_quorum_status)}</div>
-        <div class="notice-banner" style="margin:4px 0;">${esc(inv.attribution_notice)}</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <a class="btn btn-secondary btn-sm" href="/api/forensics/investigations/${encodeURIComponent(inv.investigation_id)}/evidence.json">Download Evidence JSON</a>
-          <a class="btn btn-primary btn-sm" href="/api/forensics/investigations/${encodeURIComponent(inv.investigation_id)}/report.pdf">Download PDF Report</a>
-        </div>
-      </div>`;
+function upload(key, file, json = false) {
+  if (!file)
+    return `<label class="drop">${icon("upload")}<strong>Drop ${json ? "evidence JSON" : "a PDF"} here</strong><span>${json ? "UTF-8 JSON" : "PDF · Up to 25 MiB"}</span><span class="button">Browse Files</span><input type="file" data-file="${key}" accept=".${json ? "json" : "pdf"}"></label>`;
+  let html = row(
+    `<strong>${esc(file.name)}</strong> ${file.size.toLocaleString()} bytes ` +
+      btn("Remove", "remove:" + key),
+  );
+  if (!json) {
+    preview = URL.createObjectURL(file);
+    html += `<iframe title="Document preview" src="${preview}#toolbar=0"></iframe>`;
   }
-
-  function setPipelineStep(stepId, label, state) {
-    const box = el(stepId);
-    box.className = `step-box ${state === "done" ? "done" : state === "fail" ? "fail" : ""}`;
-    box.innerHTML = label;
+  return html;
+}
+const success = (t) => `<h2 class="ok success">${icon("check")}${esc(t)}</h2>`;
+function person(r) {
+  return (
+    fields({
+      Recipient: r.name,
+      Department: r.department,
+      ID: r.recipient_id,
+      Access: r.authorized ? "Authorized" : "Revoked",
+      "ML-KEM-768 key ID": r.kem_key_id,
+      "ML-DSA-65 key ID": r.dsa_key_id,
+      Registered: date(r.created_at),
+    }) +
+    btn(r.authorized ? "Revoke" : "Reauthorize", "access:" + people.indexOf(r))
+  );
+}
+function directory() {
+  if (sub === "add")
+    return panel(
+      "Register recipient",
+      `<form id="register"><label>Full name<input required maxlength="80" name="name"></label><label>Department<input required maxlength="80" name="department"></label><button class="primary">Register recipient</button> ${link("Cancel", "people")}</form>`,
+    );
+  const r = people.find((x) => x.recipient_id === id);
+  return (
+    (r ? panel("Registration details", person(r)) : "") +
+    panel(
+      "Recipient directory",
+      row(
+        `<input id="search" type="search" placeholder="Search name or ID" aria-label="Search recipients"><select id="dept" aria-label="Department"><option value="">All departments</option>${[...new Set(people.map((r) => r.department))].map((d) => `<option>${esc(d)}</option>`).join("")}</select><select id="access" aria-label="Authorization"><option value="">All access</option><option>Authorized</option><option>Revoked</option></select>` +
+          link("Add Recipient", "people/add", "primary") +
+          btn("Initialize demo recipients", "seed"),
+      ) +
+        '<div id="directory">' +
+        recipientTable() +
+        "</div>",
+    )
+  );
+}
+function recipientTable() {
+  return table(
+    ["Name", "Department", "Access", "Key registration", ""],
+    people.flatMap((r, i) => {
+      let a = r.authorized ? "Authorized" : "Revoked";
+      if (
+        $("#search") &&
+        (!(r.name + " " + r.recipient_id)
+          .toLowerCase()
+          .includes($("#search").value.toLowerCase()) ||
+          ($("#dept").value && $("#dept").value !== r.department) ||
+          ($("#access").value && $("#access").value !== a))
+      )
+        return [];
+      return [
+        [
+          esc(r.name) + "<small>" + esc(r.recipient_id) + "</small>",
+          esc(r.department),
+          badge(a, r.authorized ? "ok" : "warn"),
+          esc(r.kem_key_id && r.dsa_key_id ? "Both registered" : "Incomplete"),
+          btn("Details", "person:" + i),
+        ],
+      ];
+    }),
+  );
+}
+function choices(rows, kind, ids) {
+  return `<div class="choices">${rows.map((r) => `<label><input type="${kind === "dist" ? "checkbox" : "radio"}" name="${kind}" value="${esc(r.recipient_id)}" ${r.authorized ? "" : "disabled"} ${ids.includes(r.recipient_id) ? "checked" : ""}><span>${esc(r.name)}<small>${esc(r.department)} · ${esc(r.recipient_id)}</small></span>${badge(r.authorized ? "Authorized" : "Revoked", r.authorized ? "ok" : "warn")}</label>`).join("") || link("Register a recipient", "people/add")}</div>`;
+}
+const methods = { Encryption: "AES-256-GCM", "Key protection": "ML-KEM-768" };
+function protect() {
+  if (sub === "view" || sub === "done") {
+    const d = docs.find((x) => x.document_id === id);
+    if (!d) return link("Document library", "protect");
+    return panel(
+      d.title,
+      (sub === "done" ? success("Document protected successfully") : "") +
+        fields({
+          "Document ID": id,
+          Recipients: d.recipient_ids.length,
+          Protected: date(d.created_at),
+          Pages: d.page_count,
+          "Original file": d.original_filename,
+          "Encrypted bytes": d.ciphertext_size_bytes,
+          "SHA-256": d.plaintext_sha256,
+          ...methods,
+        }) +
+        table(
+          ["Recipient", "Key ID"],
+          d.capsules.map((c) => [esc(c.recipient_name), esc(c.kem_key_id)]),
+        ) +
+        row(
+          (sub === "done" ? link("View Document", "protect/view/" + id) : "") +
+            link("Proceed to Decryption", "decrypt/for/" + id, "primary") +
+            link("Return to Dashboard", "home"),
+        ),
+    );
   }
+  if (dist.file && sub) {
+    dist.ids = dist.ids.filter((id) =>
+      people.some((r) => r.authorized && r.recipient_id === id),
+    );
+    if (sub === "review" && dist.ids.length)
+      return panel(
+        "03   Review distribution",
+        fields({
+          Title: dist.title,
+          PDF: dist.file.name,
+          Bytes: dist.file.size,
+          Recipients: dist.ids.map(nameOf).join(", "),
+          ...methods,
+        }) +
+          row(
+            link("Back", "protect/select") +
+              btn("Confirm and Protect", "protect", true),
+          ),
+      );
+    return panel(
+      "02   Select recipients",
+      btn("Select all authorized recipients", "all") +
+        choices(people, "dist", dist.ids) +
+        row(
+          link("Back", "protect") +
+            btn("Continue", "review", true, !dist.ids.length) +
+            `<span id="count">${dist.ids.length} selected</span>`,
+        ),
+    );
+  }
+  return (
+    panel(
+      "01   Upload document",
+      upload("dist", dist.file) +
+        `<label>Document title<input maxlength="120" id="title" value="${esc(dist.title || "")}" placeholder="Enter a title"></label>` +
+        row(
+          btn("Continue", "select", true, !dist.file) +
+            download("Download sample PDF", "demo/sample-pdf"),
+        ),
+    ) +
+    panel(
+      "Protected documents",
+      table(
+        ["Document", "Pages", "Recipients", "Protected", ""],
+        docs.map((d) => [
+          esc(d.title),
+          d.page_count,
+          d.recipient_ids.length,
+          date(d.created_at),
+          link("View", "protect/view/" + d.document_id),
+        ]),
+      ),
+    )
+  );
+}
+function released(s) {
+  return (
+    success("Protected copy ready") +
+    fields({
+      "Session ID": s.session_id,
+      Recipient: nameOf(s.recipient_id),
+      "Recipient ID": s.recipient_id,
+      Document: docOf(s.document_id),
+      Fingerprint: s.fingerprint_id,
+      "Digital signature": s.receipt_signature_b64 ? "Signed" : "Unavailable",
+      "Ledger commitment": s.quorum_cert ? "Committed" : "Unavailable",
+      "PSNR (dB)": s.watermark_psnr,
+      BER: s.watermark_ber,
+    }) +
+    row(
+      download(
+        "Download Protected PDF",
+        sessions + "/" + s.session_id + "/download",
+      ) + link("View Ledger Receipt", "ledger/proof/" + s.session_id)+link("Inspect blockchain","chain/local/"+s.session_id)+link("Investigate a copy","scan")+link("Evaluate candidates","collusion/upload/"+s.document_id),
+    )
+  );
+}
+function decrypt() {
+  const s = records.find((x) => x.session_id === id);
+  if (sub === "done" && s?.state === "RELEASED")
+    return panel(
+      "Download protected document",
+      released(s) + link("New decryption", "decrypt"),
+    );
+  const r = people.find(
+    (x) => x.recipient_id === dec.recipient_id && x.authorized,
+  );
+  const allowed = docs.filter((x) =>
+    x.recipient_ids.includes(dec.recipient_id),
+  );
+  const d = allowed.find((x) => x.document_id === dec.document_id);
+  if (r && sub === "review" && d)
+    return panel(
+      "03   Review decryption request",
+      fields({
+        Recipient: r.name,
+        Department: r.department,
+        Document: d.title,
+        "Document ID": d.document_id,
+        "Release requirement": "Signed receipt, ledger quorum and certified blockchain commitment",
+      }) +
+        row(
+          link("Back", "decrypt/doc") +
+            btn("Confirm Decryption", "v2release", true),
+        ),
+    );
+  if (r && sub === "doc")
+    return panel(
+      "02   Select authorized document",
+      `<p>${esc(r.name)}</p>` +
+        table(
+          ["Document", "Protected", ""],
+          allowed.map((x) => [
+            esc(x.title),
+            date(x.created_at),
+            btn("Select", "doc:" + x.document_id, true),
+          ]),
+        ) +
+        link("Back", "decrypt"),
+    );
+  const target = sub === "for" && docs.find((x) => x.document_id === id);
+  return (
+    panel(
+      "01   Select recipient",
+      (target ? `<p>${esc(target.title)}</p>` : "") +
+        choices(
+          target
+            ? people.filter((x) =>
+                target.recipient_ids.includes(x.recipient_id),
+              )
+            : people,
+          "dec",
+          [dec.recipient_id],
+        ) +
+        btn("Continue", "choose", true),
+    ) +
+    panel(
+      "Decryption history",
+      table(
+        ["Session", "Document", "Recipient", "Status", "Copy"],
+        records.map((x) => [
+          esc(x.session_id),
+          esc(docOf(x.document_id)),
+          esc(nameOf(x.recipient_id)),
+          esc(x.state),
+          x.state === "RELEASED"
+            ? link("Download & details", "decrypt/done/" + x.session_id)
+            : esc(x.error_message),
+        ]),
+      ),
+    )
+  );
+}
+const outcome = (i) =>
+  badge(
+    i.outcome,
+    i.outcome === "MATCHED_COPY"
+      ? "ok"
+      : i.outcome === "INCONCLUSIVE"
+        ? "warn"
+        : "bad",
+  );
+function report(i) {
+  const path = investigations + "/" + i.investigation_id;
+  return panel(
+    i.outcome === "MATCHED_COPY"
+      ? "Associated document copy identified"
+      : "Investigation results",
+    outcome(i) +
+      fields({
+        Investigation: i.investigation_id,
+        File: i.analyzed_filename,
+        Document: docOf(i.associated_document_id),
+        Recipient: nameOf(i.associated_recipient_id),
+        Department: i.recipient_department,
+        Session: i.decryption_session_id,
+        "Receipt time": date(i.receipt_timestamp),
+        Extraction: i.extraction_status,
+        Fingerprint: i.fingerprint_commitment_status,
+        Signature: i.recipient_signature_status,
+        "Merkle proof": i.merkle_proof_status,
+        Quorum: i.ledger_quorum_status,
+        Evidence: i.evidence_verification_status,
+        "Analysis (ms)": i.analysis_latency_ms,
+      }) +
+      "<p>A matched copy alone does not establish personal guilt.</p>" +
+      row(
+        download("Download Forensic PDF Report", path + "/report.pdf") +
+          download("Export Evidence JSON", path + "/evidence.json") +
+          btn("Verify Evidence", "verify:" + i.investigation_id, true) + (i.associated_document_id? link("Analyze collaboration","collusion/upload/"+i.associated_document_id):link("Analyze collaboration","collusion"))+
+          link("Start New Investigation", "scan"),
+      ),
+  );
+}
+function verification(v) {
+  const tests = {
+    "Evidence record": v.evidence_record_valid,
+    "Digital signature": v.recipient_signature_valid,
+    "Fingerprint commitment": v.fingerprint_commitment_valid,
+    "Entry binding": v.entry_binding_valid,
+    "Merkle proof": v.merkle_proof_valid,
+    "Ledger quorum": v.quorum_valid,
+    "File hash match": v.analyzed_file_hash_match,
+    "Watermark match": v.analyzed_file_watermark_match,
+  };
+  return panel(
+    v.analyzed_file_supplied
+      ? "Record and file verification"
+      : "Record-only verification",
+    badge(
+      v.final_status,
+      v.evidence_record_valid &&
+        (!v.analyzed_file_supplied ||
+          (v.analyzed_file_hash_match && v.analyzed_file_watermark_match))
+        ? "ok"
+        : "bad",
+    ) +
+      `<div class="choices">${Object.entries(tests)
+        .map(
+          ([l, b]) =>
+            `<article>${l} ${b == null ? badge("Not checked") : b ? badge("Valid", "ok") : badge("Failed", "bad")}</article>`,
+        )
+        .join("")}</div><p>${esc(v.reason || "")}</p>` +
+      link("New verification", "verify"),
+  );
+}
+function ledger(c) {
+  const list = records.slice().sort((a, b) => b.seq_index - a.seq_index);
+  return (
+    panel("Three-node ledger", network(c)) +
+    panel(
+      "Committed receipts",
+      `<p>Latest visible commitment · ${esc(list[0]?.session_id || "None")} </p><p>Verified receipts count released sessions with a stored quorum certificate and signed receipt on the visible ledger.</p>` +
+        table(
+          [
+            "Session ID",
+            "Recipient",
+            "Timestamp",
+            "Commitment hash",
+            "Release checks",
+            "",
+          ],
+          list.map((x) => [
+            esc(x.session_id),
+            esc(nameOf(x.recipient_id)),
+            date(x.created_at),
+            `<details><summary>${esc(x.entry_hash.slice(0, 12))}…</summary>${esc(x.entry_hash)}</details>`,
+            verified.has(x.session_id)
+              ? badge("Verified", "ok")
+              : badge("Unconfirmed", "warn"),
+            link("View Proof", "ledger/proof/" + x.session_id),
+          ]),
+        ),
+    )
+  );
+}
+let verified = new Set();
+function research(data) {
+  return (
+    panel(
+      "Benchmark summary",
+      data.evaluated ? raw(data.benchmark_summary) : "<p>Not evaluated</p>",
+    ) +
+    Object.entries(data)
+      .filter(([, v]) => Array.isArray(v))
+      .map(([k, v]) =>
+        panel(
+          k.replaceAll("_", " "),
+          table(
+            Object.keys(v[0] || {}),
+            v.map((r) => Object.values(r).map(esc)),
+          ),
+        ),
+      )
+      .join("")
+  );
+}
 
-  // --- Wire Events ---
-  document.addEventListener("DOMContentLoaded", async () => {
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
-      btn.addEventListener("click", () => switchPage(btn.dataset.page));
-    });
-
-    el("btn-refresh-all").addEventListener("click", async () => {
-      try { showLoading("Refreshing backend state..."); await refreshAll(); toast("Refreshed.", "success"); }
-      catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-    });
-    el("btn-run-demo").addEventListener("click", handleRunDemo);
-    el("btn-run-demo-card").addEventListener("click", handleRunDemo);
-
-    el("btn-seed-demo-recipients").addEventListener("click", async () => {
-      try {
-        showLoading("Generating ML-KEM-768 and ML-DSA-65 demo recipients...");
-        await apiFetch("/api/recipients/demo", { method: "POST" });
-        toast("Three demonstration recipients ready.", "success");
-        await refreshAll();
-      } catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-    });
-
-    el("form-register-recipient").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        showLoading("Generating runtime PQC key pairs...");
-        const res = await apiFetch("/api/recipients", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: el("rec-name").value,
-            department: el("rec-dept").value,
-          }),
-        });
-        el("form-register-recipient").reset();
-        toast(`Registered ${res.recipient.name} (${res.recipient.recipient_id})`, "success");
-        await refreshAll();
-      } catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-    });
-
-    el("form-distribute").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const file = el("dist-file").files[0];
-      const recIds = Array.from(document.querySelectorAll('input[name="dist_rec"]:checked')).map((c) => c.value);
-      if (!file) { toast("Please select a PDF file.", "error"); return; }
-      if (!recIds.length) { toast("Select at least one authorized recipient.", "error"); return; }
-
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("title", el("dist-title").value);
-      fd.append("recipient_ids", JSON.stringify(recIds));
-
-      try {
-        showLoading("Encrypting once with AES-256-GCM and wrapping ML-KEM-768 capsules...");
-        const res = await apiFetch("/api/documents/distribute", { method: "POST", body: fd });
-        const d = res.document;
-        el("dist-result-box").innerHTML = `
-          <div>${badge("DISTRIBUTED", "ok")} <strong>${esc(d.title)}</strong></div>
-          <div class="mono" style="margin-top:8px;">Document ID: ${esc(d.document_id)}</div>
-          <div class="mono">Plaintext SHA-256: ${esc(d.plaintext_sha256)}</div>
-          <div class="mono">Ciphertext Size: ${d.ciphertext_size_bytes} bytes (shared across ${d.capsules.length} recipient(s))</div>
-          <div style="margin-top:8px;">${d.capsules.map((c) => badge(`${c.recipient_name}: ${c.kem_key_id}`, "info")).join(" ")}</div>`;
-        el("form-distribute").reset();
-        toast(`Distributed ${d.title}`, "success");
-        await refreshAll();
-      } catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-    });
-
-    el("form-decrypt").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const recipientId = el("dec-recipient").value;
-      const documentId = el("dec-document").value;
-      if (!recipientId || !documentId) {
-        toast("Select an authorized recipient and an encrypted document.", "error");
-        return;
-      }
-      setPipelineStep("step-sign", "1. ML-DSA-65 Receipt Signing: <strong>Running...</strong>", "");
-      setPipelineStep("step-commit", "2. Ledger 2-of-3 Commit: <strong>Waiting</strong>", "");
-      setPipelineStep("step-unwrap", "3. ML-KEM Unwrap & AES Decrypt: <strong>Waiting</strong>", "");
-      setPipelineStep("step-watermark", "4. DCT Watermark & Export: <strong>Waiting</strong>", "");
-
-      try {
-        showLoading("Signing receipt, committing to 3-node ledger, decrypting & embedding DCT watermark...");
-        const res = await apiFetch("/api/decryption/sessions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ document_id: documentId, recipient_id: recipientId }),
-        });
-        const s = res.session;
-        setPipelineStep("step-sign", "1. ML-DSA-65 Receipt Signing: <strong>Signed</strong>", "done");
-        setPipelineStep("step-commit", "2. Ledger 2-of-3 Commit: <strong>Quorum Verified</strong>", "done");
-        setPipelineStep("step-unwrap", "3. ML-KEM Unwrap & AES Decrypt: <strong>Unwrapped</strong>", "done");
-        setPipelineStep("step-watermark", `4. DCT Watermark & Export: <strong>PSNR ${s.watermark_psnr.toFixed(2)} dB</strong>`, "done");
-
-        el("dec-result-box").innerHTML = `
-          <div class="notice-banner" style="background:rgba(16,185,129,0.1);border-color:rgba(16,185,129,0.4);color:#a7f3d0;">
-            <strong>Session Released:</strong> <span class="mono">${esc(s.session_id)}</span> |
-            Fingerprint: <span class="mono">${esc(s.fingerprint_id)}</span> |
-            BER: ${s.watermark_ber.toFixed(4)}
-            <div style="margin-top:8px;">
-              <a class="btn btn-primary btn-sm" href="${esc(res.download_url)}">Download Marked PDF</a>
-            </div>
-          </div>`;
-        toast("Decryption and watermark embedding succeeded.", "success");
-        await refreshAll();
-      } catch (err) {
-        setPipelineStep("step-sign", "1. ML-DSA-65 Receipt Signing: <strong>Aborted</strong>", "fail");
-        setPipelineStep("step-commit", `2. Ledger / Gate: <strong>Blocked (${esc(err.message)})</strong>`, "fail");
-        setPipelineStep("step-unwrap", "3. ML-KEM Unwrap & AES Decrypt: <strong>Not Released</strong>", "");
-        setPipelineStep("step-watermark", "4. DCT Watermark & Export: <strong>Not Executed</strong>", "");
-        el("dec-result-box").innerHTML = `<div class="notice-banner" style="background:rgba(239,68,68,0.12);border-color:rgba(239,68,68,0.45);color:#fecaca;"><strong>Decryption Blocked:</strong> ${esc(err.message)}</div>`;
-        toast(err.message, "error");
-        await refreshAll();
-      } finally {
-        hideLoading();
-      }
-    });
-
-    el("form-analyze").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const file = el("for-file").files[0];
-      if (!file) { toast("Select a PDF file to analyze.", "error"); return; }
-      const fd = new FormData();
-      fd.append("file", file);
-      try {
-        showLoading("Running blind DCT watermark extraction and cryptographic verification...");
-        const res = await apiFetch("/api/forensics/analyze", { method: "POST", body: fd });
-        el("for-result-box").innerHTML = renderInvestigationResult(res.investigation);
-        toast(`Analysis outcome: ${res.investigation.outcome}`, res.investigation.outcome === "MATCHED_COPY" ? "success" : "info");
-        await refreshAll();
-      } catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-    });
-
-    el("form-verify").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const evFile = el("ver-json").files[0];
-      const pdfFile = el("ver-pdf").files[0];
-      if (!evFile) { toast("Select an evidence JSON file.", "error"); return; }
-      const fd = new FormData();
-      fd.append("evidence_file", evFile);
-      if (pdfFile) fd.append("analyzed_pdf", pdfFile);
-
-      try {
-        showLoading("Verifying signatures, commitment, Merkle proof & quorum...");
-        const res = await apiFetch("/api/verifier/verify", { method: "POST", body: fd });
-        const v = res.verification;
-        const ok = v.final_status.startsWith("VERIFIED");
-        el("ver-result-box").innerHTML = `
-          <div>Final Status: ${badge(v.final_status, ok ? "ok" : "err")}</div>
-          <div class="mono" style="margin-top:8px;">Evidence Record Valid: ${v.evidence_record_valid}</div>
-          <div class="mono">Recipient ML-DSA-65 Signature: ${v.recipient_signature_valid}</div>
-          <div class="mono">Fingerprint Commitment: ${v.fingerprint_commitment_valid}</div>
-          <div class="mono">Ledger Entry Binding: ${v.entry_binding_valid ?? "N/A"}</div>
-          <div class="mono">Merkle Inclusion Proof: ${v.merkle_proof_valid}</div>
-          <div class="mono">Ledger 2-of-3 Quorum: ${v.quorum_valid}</div>
-          <div class="mono">Analyzed File Supplied: ${v.analyzed_file_supplied} | File Hash Match: ${v.analyzed_file_hash_match ?? "N/A"} | File Watermark Match: ${v.analyzed_file_watermark_match ?? "N/A"}</div>
-          ${v.reason ? `<div style="margin-top:6px;color:#fca5a5;">${esc(v.reason)}</div>` : ""}`;
-        toast(`Verification status: ${v.final_status}`, ok ? "success" : "error");
-      } catch (err) { toast(err.message, "error"); } finally { hideLoading(); }
-    });
-
-    try {
-      await refreshAll();
-    } catch (err) {
-      toast(`Initial data load failed: ${err.message}`, "error");
-    }
+const distribute = (file, title, ids) =>
+  api(
+    "documents/distribute",
+    form({ file, title, recipient_ids: JSON.stringify(ids) }),
+  );
+const analyze = (file) => api("forensics/analyze", form({ file }));
+const check = (evidence_file, analyzed_pdf) =>
+  api("verifier/verify", form({ evidence_file, analyzed_pdf }));
+const packageOf = (i) =>
+  new File([JSON.stringify(i.evidence_package)], i.investigation_id + ".json", {
+    type: "application/json",
   });
-})();
+let latest;
+async function screen(rev) {
+  if (page === "home" || page === "ledger") {
+    if (sub === "proof") {
+      const proof = await api("ledger/proofs/" + enc(id));
+      return panel(
+        "Merkle inclusion proof",
+        link("Back to ledger", "ledger") +
+          fields({
+            Session: id,
+            Node: proof.node_id,
+            Recipient: nameOf(proof.entry?.recipient_id),
+            Commitment: proof.entry?.entry_hash,
+            "Merkle root": proof.merkle_proof?.root_hash,
+            "Leaf index": proof.entry?.seq_index,
+          }) +
+          panel("Inclusion path", raw(proof.merkle_proof)) +
+          "<details><summary>Full receipt and checkpoint</summary>" +
+          raw(proof) +
+          "</details>",
+      );
+    }
+    const [d, l, s] = await Promise.all([
+      api("dashboard"),
+      api("ledger/receipts"),
+      api(sessions),
+    ]);
+    if (rev !== revision) return;
+    nodes = d.ledger_cluster.nodes;
+    records = l.receipts;
+    const valid = new Set(
+      s.sessions
+        .filter(
+          (x) =>
+            x.state === "RELEASED" && x.quorum_cert && x.receipt_signature_b64,
+        )
+        .map((x) => x.session_id),
+    );
+    verified = new Set(
+      records.filter((x) => valid.has(x.session_id)).map((x) => x.session_id),
+    );
+    return page === "home"
+      ? '<section id="operation">'+operationStrip()+'</section>'+dashboard(d, verified.size)
+      : ledger(d.ledger_cluster);
+  }
+  if (page === "people") return directory();
+  if (page === "protect") return protect();
+  if (page === "decrypt") {
+    const response = await api(sessions);
+    if (rev !== revision) return;
+    records = response.sessions;
+    return decrypt();
+  }
+  if (page === "scan") {
+    if (sub === "report")
+      return report(
+        latest?.investigation_id === id
+          ? latest
+          : (await api(investigations + "/" + enc(id))).investigation,
+      );
+    const list = (await api(investigations)).investigations;
+    if (rev !== revision) return;
+    return (
+      panel(
+        "Upload suspected document",
+        upload("suspect", suspect) +
+          btn("Start Investigation", "investigate", true, !suspect),
+      ) +
+      panel(
+        "Investigation history",
+        table(
+          ["File", "Outcome", "Investigation", ""],
+          list.map((x) => [
+            esc(x.analyzed_filename),
+            outcome(x),
+            esc(x.investigation_id),
+            link("Results", "scan/report/" + x.investigation_id),
+          ]),
+        ),
+      )
+    );
+  }
+  if (page === "verify")
+    return sub === "result" && result
+      ? verification(result)
+      : panel("01   Upload evidence JSON", upload("evidence", evidence, true)) +
+          panel(
+            "02   Associated PDF (optional)",
+            upload("pdf", pdf) +
+              btn(
+                pdf ? "Verify record and PDF" : "Verify record only",
+                "check",
+                true,
+                !evidence,
+              ),
+          );
+  if (page === "demo") return studyPage();
+  if (page === "chain") return explorer();
+  if (page === "collusion") return collusion();
+  if (page === "research")
+    return (await comparisons()) + "<details><summary>Additional measurements and session history</summary>"+research(await api("research/metrics"))+"</details>";
+  return (
+    panel(
+      "LeakTrace",
+      "<h2>Secure Distribution. Verifiable Attribution.</h2><p>Academic prototype for synthetic PDF research and demonstrations. No production security certification. Keep confidential or personal files out of this environment.</p>",
+    ) +
+    panel(
+      "Trust and limitations",
+      "<p>Local software manages keys. Selecting a recipient simulates identity and does not authenticate the person at the keyboard. The receipt ledger and three permissioned validators share this host. Short experimental codes and simulated calibration do not guarantee attribution. A local folder may be synchronized by Windows or OneDrive. Use an approved unsynchronized location for sensitive research data.</p><p>Watermark recovery can fail after document changes. A match identifies a distributed copy and cannot independently establish who disclosed it.</p>",
+    ) +
+    panel(
+      "Research implementation",
+      fields({
+        ...methods,
+        Signatures: "ML-DSA-65",
+        Watermark: "DCT, Reed-Solomon and repeated probabilistic codes",
+        Ledger: "2 of 3 approvals and Merkle inclusion proofs",
+      }),
+    )
+  );
+}
+async function render() {
+  if (busy) return;
+  if (innerWidth <= 1100) document.body.classList.remove("compact");
+  const rev = ++revision;
+  dialog.close();
+  if (preview) URL.revokeObjectURL(preview);
+  [page, sub, id] = location.hash.slice(1).split("/");
+  if(page==="study") page="demo";
+  if (!Object.hasOwn(pages, page)) page = "home";
+  $("h1").textContent = pages[page];
+  document.title = pages[page] + " · LeakTrace";
+  document
+    .querySelectorAll("nav a")
+    .forEach((a) =>
+      a.setAttribute("aria-current", a.hash === "#" + page ? "page" : "false"),
+    );
+  main.innerHTML = '<div class="skeleton" aria-label="Loading"></div>';
+  try {
+    if (
+      !["demo", "research", "about", "verify", "study", "chain"].includes(page)
+    ) {
+      const [r, d] = await Promise.all([api("recipients"), api("documents")]);
+      if (rev !== revision) return;
+      people = r.recipients;
+      docs = d.documents;
+    }
+    const html = await screen(rev);
+    if (rev !== revision) return;
+    show(html);
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      document.querySelectorAll("[data-count]").forEach((el) => {
+        const t = performance.now();
+        requestAnimationFrame(function tick(now) {
+          let p = Math.max(0, Math.min(1, (now - t) / 450));
+          el.textContent = Math.round(p * Number(el.dataset.count));
+          if (p < 1) requestAnimationFrame(tick);
+        });
+      });
+  } catch (e) {
+    if (rev === revision) fail(e);
+  }
+}
+async function selectFile(key, f) {
+  if (!f) return;
+  const rev = revision;
+  try {
+    if (key === "evidence") {
+      if (!/\.json$/i.test(f.name))
+        throw Error("Select an evidence JSON file.");
+      try {
+        JSON.parse(await f.text());
+      } catch {
+        throw Error("The evidence file contains invalid JSON.");
+      }
+      if (rev !== revision) return;
+      evidence = f;
+    } else {
+      if (
+        !/\.pdf$/i.test(f.name) ||
+        f.size > 25 * 1024 * 1024 ||
+        !(await f.slice(0, 1024).text()).includes("%PDF-")
+      )
+        throw Error("Choose a valid PDF up to 25 MiB.");
+      if (rev !== revision) return;
+      if (key === "dist")
+        dist = {
+          title: dist.title || f.name.slice(0, -4).slice(0, 120),
+          file: f,
+          ids: [],
+        };
+      else if (key === "suspect") suspect = f;
+      else pdf = f;
+    }
+    render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+document.ondragover = (e) => e.preventDefault();
+document.ondrop = (e) => {
+  e.preventDefault();
+  const input = e.target.closest(".drop")?.querySelector("input");
+  if (input) selectFile(input.dataset.file, e.dataTransfer.files[0]);
+};
+document.oninput = (e) => {
+  const x = e.target;
+  if (x.id === "title") dist.title = x.value;
+  if (["dept", "search", "access"].includes(x.id))
+    $("#directory").innerHTML = recipientTable();
+  if (x.dataset.file) selectFile(x.dataset.file, x.files[0]);
+  if (x.name === "dist") {
+    dist.ids = [...document.querySelectorAll("[name=dist]:checked")].map(
+      (x) => x.value,
+    );
+    $("#count").textContent = dist.ids.length + " selected";
+    $("[data-act=review]").disabled = !dist.ids.length;
+  }
+  if (x.name === "dec") dec = { recipient_id: x.value };
+
+};
+document.onsubmit = (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  run(
+    "Generating recipient keys",
+    async () =>
+      "people/details/" +
+      enc((await api("recipients", data)).recipient.recipient_id),
+  );
+};
+document.onclick = (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b || busy) return;
+  const [a, x] = b.dataset.act.split(":");
+  const r = people[x],
+    n = nodes[x];
+  switch (a) {
+    case "close":
+      return dialog.close();
+    case "return":
+      return render();
+    case "remove":
+      if (x === "dist") dist = {};
+      if (x === "suspect") suspect = null;
+      if (x === "pdf") pdf = null;
+      if (x === "evidence") evidence = null;
+      return render();
+    case "person":
+      return popup(person(r));
+    case "access":
+      return confirmAction(
+        (r.authorized ? "Revoke access for " : "Reauthorize ") + r.name + "?",
+        "change:" + x,
+      );
+    case "change":
+      return run(
+        "Updating authorization",
+        async () => {
+          await api(
+            "recipients/" +
+              enc(r.recipient_id) +
+              (r.authorized ? "/revoke" : "/authorize"),
+            {},
+          );
+        },
+        "ledger",
+      );
+    case "seed":
+      return run("Initializing demo keys", async () => {
+        await api("recipients/demo", {});
+      });
+    case "node":
+      return popup(
+        panel(
+          n.node_id,
+          fields({
+            Availability: n.available,
+            Integrity: n.integrity_ok,
+            Entries: n.entry_count,
+            "Key ID": n.key_id,
+            "Merkle root": n.merkle_root,
+          }) +
+            btn(n.available ? "Take offline" : "Restore node", "toggle:" + x),
+        ),
+      );
+    case "toggle":
+      return confirmAction(
+        "Change availability for " + n.node_id + "? This may affect quorum.",
+        "nodechange:" + x,
+      );
+    case "nodechange":
+      return run(
+        "Updating ledger node",
+        async () => {
+          await api("ledger/nodes/" + enc(n.node_id) + "/availability", {
+            available: !n.available,
+          });
+          return "ledger";
+        },
+        "ledger",
+      );
+    case "select":
+      return dist.title?.trim()
+        ? go("protect/select")
+        : toast("Enter a document title.");
+    case "all":
+      dist.ids = people.filter((r) => r.authorized).map((r) => r.recipient_id);
+      return render();
+    case "review":
+      return go("protect/review");
+    case "protect":
+      return run("Protecting document", async () => {
+        const d = (await distribute(dist.file, dist.title, dist.ids)).document;
+        dist = {};
+        return "protect/done/" + d.document_id;
+      });
+    case "choose":
+      if (!$("[name=dec]:checked"))
+        return toast("Select an authorized recipient.");
+      if (sub === "for") {
+        dec.document_id = id;
+        return go("decrypt/review");
+      }
+      return go("decrypt/doc");
+    case "doc":
+      dec.document_id = x;
+      return go("decrypt/review");
+    case "investigate":
+      return run("Analyzing suspected document", async () => {
+        latest = (await analyze(suspect)).investigation;
+        suspect = null;
+        return "scan/report/" + latest.investigation_id;
+      });
+    case "verify":
+      return run(
+        "Loading evidence",
+        async () => {
+          evidence = packageOf(
+            (await api(investigations + "/" + enc(x))).investigation,
+          );
+          pdf = null;
+          return "verify";
+        },
+        "verify",
+      );
+    case "check":
+      return run("Verifying evidence", async () => {
+        result = (await check(evidence, pdf)).verification;
+        evidence = pdf = null;
+        return "verify/result";
+      });
+  }
+};
+window.onhashchange = render;
+health();
+setInterval(health, 15000);
+window.addEventListener("DOMContentLoaded", render);
+const header = $("header");
+new ResizeObserver(() => {
+  document.body.style.setProperty(
+    "--header-height",
+    header.offsetHeight + "px",
+  );
+}).observe(header);

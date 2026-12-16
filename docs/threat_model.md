@@ -2,12 +2,12 @@
 
 ## 1. Scope and Adversary Context
 
-LeakTrace targets offline and intermittently connected document dissemination workflows inspired by SIH26237. Because Phase 1 only initializes the backend skeleton and documentation, this threat model establishes the security assumptions, attacker capabilities, and defensive boundaries guiding all subsequent phases.
+LeakTrace targets offline and intermittently connected document dissemination workflows inspired by LeakTrace. Because implementation only initializes the backend skeleton and documentation, this threat model establishes the security assumptions, attacker capabilities, and defensive boundaries guiding all subsequent phases.
 
-### MVP Baseline Assumptions
+### Baseline Assumptions
 
 - **Software-Managed Keys:** Private keys for the Distribution Authority, Recipient Clients, and Ledger Nodes are managed in software on standard Windows 11 endpoints (not inside HSMs, smartcards, or hardware TEEs).
-- **Synthetic Data Only:** MVP deployments operate exclusively on synthetic test documents.
+- **Synthetic Data Only:** deployments operate exclusively on synthetic test documents.
 - **Non-Guilt Attribution:** Forensic extraction attributes a leaked sample to an associated copy and decryption session, never proving personal intent or individual guilt on its own.
 
 ---
@@ -18,7 +18,7 @@ LeakTrace targets offline and intermittently connected document dissemination wo
 |---|---|---|
 | Source Master Document | Confidentiality, Integrity | Distribution Authority |
 | Distributed Encrypted Package | Confidentiality (PQ-resistant), Authenticity | Transit / Recipient Client |
-| Private Decryption & Signing Keys | Confidentiality, Access Control | DA / RC / LN (software-managed in MVP) |
+| Private Decryption & Signing Keys | Confidentiality, Access Control | DA / RC / LN (software-managed locally) |
 | Forensic Watermark & Session Payload | Robustness, Integrity, Unforgeability | Embedded in decrypted output |
 | Audit Ledger Commitments | Append-Only Integrity, Non-Equivocation | Ledger Nodes (SQLite) |
 | Attribution Evidence Bundle | Verifiability, Chain Integrity | Forensic Analyzer -> Standalone Verifier |
@@ -54,11 +54,11 @@ LeakTrace targets offline and intermittently connected document dissemination wo
 
 ### T5: Endpoint Key Theft or Shared Credential Misuse
 - **Threat:** Malware or another local user steals a recipient's software-managed key or uses an unlocked session to decrypt a document.
-- **Residual Risk (MVP):** Because MVP keys are software-managed without hardware backing, endpoint compromise can enable unauthorized decryption under a legitimate identity. **Consequently, attribution identifies only the associated copy and session — not personal guilt.**
+- **Residual Risk:** Because keys are software-managed without hardware backing, endpoint compromise can enable unauthorized decryption under a legitimate identity. **Consequently, attribution identifies only the associated copy and session — not personal guilt.**
 
 ---
 
-## 5. Explicit Non-Goals (Out of Scope for Offline Software MVP)
+## 5. Explicit Non-Goals (Out of Scope for Offline software)
 
 - Preventing all analog-hole leaks (e.g., photographing a monitor with an external camera when no physical controls exist) — LeakTrace aims for *post-incident attribution*, not impossible physical DRM.
 - Defending against kernel-level malware or rootkits capturing unwatermarked buffers in memory on a compromised client OS.

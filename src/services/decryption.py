@@ -44,6 +44,7 @@ class DecryptionService:
         self,
         document_id: str,
         recipient_id: str,
+        research=None,
     ) -> dict[str, Any]:
         """Execute full 20-step decryption pipeline with strict quorum and commitment verification."""
         recipient = self.recipient_service.require_authorized(recipient_id)
@@ -53,6 +54,13 @@ class DecryptionService:
         capsule = self.distribution_service.get_recipient_capsule(document_id, recipient_id)
         if recipient_id not in doc["recipient_ids"]:
             raise AuthorizationError(f"Recipient '{recipient_id}' is not authorized for '{document_id}'.")
+
+        if research is None:
+            from .v2_api import network
+            from .collusion_analysis import Release
+            from types import SimpleNamespace
+            context = SimpleNamespace(settings=self.settings,distribution=self.distribution_service,key_store=self.key_store)
+            research = Release(context,network(),"local",document_id,recipient_id)
 
         # 1. Create unique session & generate unique session fingerprint payload
         temp_session_id = generate_session_id()
@@ -121,6 +129,8 @@ class DecryptionService:
                 threshold=self.settings.quorum_threshold,
             )
 
+            research.commit(session_id, signed_bundle.receipt, rec_dsa_pk)
+
             # 5. Record committed state & fingerprint commitment in SQLite
             self.session_manager.mark_committed(
                 session_id=session_id,
@@ -170,7 +180,9 @@ class DecryptionService:
             # 8. Persist ONLY the marked PDF (never unmarked plaintext)
             self.settings.ensure_directories()
             marked_path = (self.settings.marked_dir / f"{session_id}.pdf").resolve()
-            marked_path.write_bytes(marked_out.marked_pdf_bytes)
+            output = marked_out.marked_pdf_bytes
+            output = research.embed(output)
+            marked_path.write_bytes(output)
 
             final_session = self.session_manager.mark_released(
                 session_id=session_id,
